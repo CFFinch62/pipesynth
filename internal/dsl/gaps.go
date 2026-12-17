@@ -67,10 +67,7 @@ func FindGaps(file, src string, reg *registry.Registry) ([]*Gap, error) {
 	if g == nil {
 		return nil, errs.err()
 	}
-	f.infer(g, l, gaps)
-	if len(errs.errs) > 0 {
-		return nil, errs.err()
-	}
+	infer(g, l, gaps)
 
 	out := make([]*Gap, len(manifests))
 	for i, m := range manifests {
@@ -251,7 +248,7 @@ type edge struct {
 }
 
 // infer replaces the placeholder framing with what the neighbours need.
-func (f *gapFinder) infer(g *dag.Graph, l *lowerer, gaps map[*registry.Manifest]*Gap) {
+func infer(g *dag.Graph, l *lowerer, gaps map[*registry.Manifest]*Gap) {
 	consumers := map[*dag.Node][]edge{}
 	for _, n := range g.Nodes {
 		for i, in := range n.Inputs {
@@ -269,10 +266,7 @@ func (f *gapFinder) infer(g *dag.Graph, l *lowerer, gaps map[*registry.Manifest]
 	}
 	for _, n := range g.Nodes {
 		if gap := gaps[n.Manifest]; gap != nil && n.Manifest.IO.Output == "raw_bytes" {
-			d, ok := merge(outputs[n.Manifest])
-			if !ok {
-				f.add(l.pos[n.ID], "%s must produce both NUL-separated and line output for the stages that read it; use two functions", n.Manifest.DSLName)
-			}
+			d := merge(outputs[n.Manifest])
 			if len(gap.Fields) > 0 && d == "newline" {
 				d = "tab"
 			}
@@ -286,34 +280,30 @@ func (f *gapFinder) infer(g *dag.Graph, l *lowerer, gaps map[*registry.Manifest]
 		if gap == nil {
 			continue
 		}
-		call := Call{At: f.file + ":" + l.pos[n.ID].String(), Values: n.Params}
+		call := Call{At: l.file + ":" + l.pos[n.ID].String(), Values: n.Params}
 		if inputs[n.Manifest] == nil {
 			inputs[n.Manifest] = make([][]string, len(n.Inputs))
 		}
 		for i, in := range n.Inputs {
 			call.From = append(call.From, in.Manifest.DSLName)
 			inputs[n.Manifest][i] = append(inputs[n.Manifest][i], produced(in, gaps))
-			d, ok := merge(inputs[n.Manifest][i])
-			if !ok {
-				f.add(l.pos[n.ID], "%s reads NUL-separated input in one call and lines in another; use two functions", n.Manifest.DSLName)
-			}
-			n.Manifest.IO.Inputs[i].Delimiter = d
+			n.Manifest.IO.Inputs[i].Delimiter = merge(inputs[n.Manifest][i])
 		}
 		gap.Calls = append(gap.Calls, call)
 	}
 }
 
-// merge combines the framings seen on one stream. Newline and tab streams are
-// both line-framed, so they can be mixed; NUL cannot be mixed with either.
-func merge(delimiters []string) (string, bool) {
+// merge combines the framings seen on one stream. If NUL-separated and line
+// streams are mixed, lines win and the compiler converts the others.
+func merge(delimiters []string) string {
 	has := func(d string) bool { return slices.Contains(delimiters, d) }
 	switch {
-	case has("null"):
-		return "null", !has("newline") && !has("tab")
 	case has("tab"):
-		return "tab", true
+		return "tab"
+	case has("null") && !has("newline"):
+		return "null"
 	}
-	return "newline", true
+	return "newline"
 }
 
 // wanted lists the framings that the readers of n ask for.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,6 +211,9 @@ func TestEveryOperator(t *testing.T) {
 		{"RegexReplace", in + `{"id":"r","op":"RegexReplace","inputs":["in"],"params":{"pattern":"a/(b)","replacement":"\\1/e;'"}}`, "a/b a/b\n", "b/e;' b/e;'\n"},
 		{"CharMap", in + `{"id":"r","op":"CharMap","inputs":["in"],"params":{"set1":"-\r","delete":true}}`, "a-b\r\n", "ab\n"},
 		{"FormatTable", in + `{"id":"r","op":"FormatTable","inputs":["in"]}`, "é\tx\na\t\n", "é  x\na  \n"},
+		{"FormatTable", in + `{"id":"r","op":"FormatTable","inputs":["in"]}`, "a\x00b\tx\n", "a?b  x\n"},
+		{"NulToLines", `{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"r","op":"NulToLines","inputs":["in"]}`, "a\nb\x00c\x00", "a\x00b\nc\n"},
+		{"LinesToNul", in + `{"id":"r","op":"LinesToNul","inputs":["in"]}`, "a\x00b\nc\n", "a\nb\x00c\x00"},
 		{"EvalMath", in + `{"id":"r","op":"EvalMath","inputs":["in"]}`, "1+1\n10^80\n", "2\n1" + strings.Repeat("0", 80) + "\n"},
 		{"TapStream", in + `{"id":"r","op":"TapStream","inputs":["in"],"params":{"tap_path":"-tap"}}`, "a\n", "a\n"},
 		{"ParallelMap", `{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"p","op":"ParallelMap","inputs":["in"],"params":{"command":["printf","<%s>\\n"],"workers":2}},{"id":"r","op":"Sort","inputs":["p"]}`, "b c\x00a\x00", "<a>\n<b c>\n"},
@@ -277,6 +281,43 @@ func TestSharedAndBackgroundStdin(t *testing.T) {
 	}
 	// Stdin itself can be shared.
 	wantOK(t, compileNodes(t, in+`{"id":"r","op":"ZipStreams","inputs":["in","in"]}`), "a\nb\n", nil, "a\ta\nb\tb\n")
+}
+
+// A file name that contains a newline must stay one record in every line tool
+// and reach the next NUL-reading tool unchanged.
+func TestConversionKeepsOddNames(t *testing.T) {
+	odd := files{"a\nb": "1", "a": "2", "b": "3", "tab\there": "4", "-x 'q'": "5"}
+	const dir = `{"id":"d","op":"WalkDirectory","params":{"root":"."}},`
+	const end = `{"id":"p","op":"ParallelMap","inputs":["z"],"params":{"command":["cat","--"],"workers":1}},{"id":"n","op":"RegexReplace","inputs":["p"],"params":{"pattern":"(.)","replacement":"\\1\\n"}},{"id":"r","op":"Sort","inputs":["n"],"params":{"unique":true}}`
+	for name, c := range map[string]struct{ nodes, want string }{
+		"match":   {`{"id":"z","op":"FilterMatch","inputs":["d"],"params":{"pattern":"^\\./a"}}`, "12"},
+		"invert":  {`{"id":"z","op":"FilterMatch","inputs":["d"],"params":{"pattern":"^\\./a$","invert":true}}`, "1345"},
+		"sort":    {`{"id":"z","op":"Sort","inputs":["d"]}`, "12345"},
+		"uniq":    {`{"id":"s","op":"Sort","inputs":["d"]},{"id":"z","op":"DedupAdjacent","inputs":["s"]}`, "12345"},
+		"replace": {`{"id":"z","op":"RegexReplace","inputs":["d"],"params":{"pattern":"^\\./","replacement":"./"}}`, "12345"},
+		"select":  {`{"id":"z","op":"FilterAndProject","inputs":["d"],"params":{"predicate":"length($0) > 3"}}`, "145"},
+		"set":     {`{"id":"s","op":"Sort","inputs":["d"]},{"id":"z","op":"SetIntersect","inputs":["s","s"]}`, "12345"},
+		"by_set":  {`{"id":"s","op":"Sort","inputs":["d"]},{"id":"z","op":"FilterBySet","inputs":["d","s"]}`, "12345"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, errOut, code := run(t, compileNodes(t, dir+c.nodes+","+end), "", odd)
+			if got := strings.ReplaceAll(out, "\n", ""); code != 0 || got != c.want || errOut != "" {
+				t.Errorf("exit %d, read files %q, want %q, stderr %s", code, got, c.want, errOut)
+			}
+		})
+	}
+	wantOK(t, compileNodes(t, dir+`{"id":"r","op":"CountRecords","inputs":["d"]}`), "", odd, "5\n")
+}
+
+// Converting there and back must return exactly the same bytes.
+func TestConversionRoundTrip(t *testing.T) {
+	script := compileNodes(t, `{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"l","op":"NulToLines","inputs":["in"]},{"id":"r","op":"LinesToNul","inputs":["l"]}`)
+	rng := rand.New(rand.NewSource(1))
+	data := make([]byte, 100_000)
+	for i := range data {
+		data[i] = []byte("\x00\n\tab\xff")[rng.Intn(6)]
+	}
+	wantOK(t, script, string(data), nil, string(data))
 }
 
 func TestOutputFile(t *testing.T) {

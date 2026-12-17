@@ -199,7 +199,7 @@ func TestErrors(t *testing.T) {
 		{"stream a = stdin()\nstdin() | zip(a)", `standard input is already read`},
 		// Contracts
 		{"stdin()\n  | extract(/x/)\n  | uniq()", `3:5: input extract must be sorted first`},
-		{`dir(".") | sort()`, `1:12: input dir is null-delimited, but Sort needs tab`},
+		{`dir(".") | uniq()`, `1:12: input dir must be sorted first`},
 		// Options
 		{"@opt mode = \"fast\"\nstdin()", `1:13: option mode must be "fastest" or "smallest"`},
 		{"@opt speed = 1\nstdin()", `1:6: unknown option speed`},

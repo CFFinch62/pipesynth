@@ -95,7 +95,16 @@ The schema is [internal/registry/tool_manifest.schema.json](internal/registry/to
 * **Stream contract:** `io_contract`, including the sort order each input needs (`requires_order`) and the order of the output (`output_order`). Order is tracked per column and direction, because a join on column 2 is not satisfied by a sort on column 1.
 * **Exit status:** `ok_exit_codes` (for example `[0, 1]` for `grep`, where 1 means no match), `closes_early` for tools such as `head` that cause SIGPIPE upstream, and `stderr_is_failure` for tools such as `bc` that exit 0 on errors.
 
-### 4.4 Gap Analyzer Specification
+### 4.4 Delimiter Conversion
+The compiler inserts a conversion wherever a stage reads lines and its input is NUL-terminated, or the reverse. Stages that read the same stream share one conversion.
+
+* **Lossless:** the conversion swaps the two bytes (`tr '\0\n' '\n\0'`). A newline inside a file name becomes a NUL byte within the line, so the name stays one record, and converting back restores it. Plain `tr '\0' '\n'` would split it into two records.
+* **Explicit use:** the same conversions are available as `to_lines()` and `to_nul()`, for example to save a NUL-terminated list.
+* **Sort order:** a conversion discards the known order, because swapping the bytes can change it.
+* **Fields:** tab is the only field separator between stages. `select` and `cut` read other separators through their `delimiter` parameter and output tabs, so neighbouring stages never disagree about fields.
+* **Raw streams:** nothing is converted next to a stage that reads or writes raw bytes, such as `tr`.
+
+### 4.5 Gap Analyzer Specification
 A function that no manifest provides is a gap. `pipesynth gaps program.ps` infers its contract from how the program uses it and writes a directory `tools/NAME` holding three files:
 
 1. **`gap_spec.json`:** the missing tool's specification.
@@ -279,11 +288,11 @@ Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compil
   * Build the POSIX `sh`/`bash` Script Emitter supporting linear pipes (`|`) and multi-input tools through named pipes.
 * **Acceptance Criteria:** Given a JSON DAG for the 3 reference pipelines (log diff, parallel hash dedup, TSV join-aggregate), emit valid shell scripts that pass automated test suites on Linux with `LC_ALL=C`. The hash dedup pipeline must handle any filename, including spaces, which Example B of the reference PDF does not.
 
-### Phase 2: DSL Parser & Gap Analyzer
+### Phase 2: DSL Parser & Gap Analyzer (complete)
 * **Deliverables:**
   * (Done) Implement lexer and recursive-descent parser for the PipeSynth DSL (Section 5.2), with positioned errors for syntax, arguments, delimiters and sort order.
-  * Implement type/delimiter inference across DAG edges (automatically inserting `tr` or `awk` delimiter adapters when adjacent tools disagree on field separators).
-  * (Done) Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json`, a manifest, and C99/Python `stdin -> stdout` starter code (Section 4.4).
+  * (Done) Implement delimiter inference across DAG edges, automatically inserting `tr` adapters where adjacent tools disagree (Section 4.4).
+  * (Done) Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json`, a manifest, and C99/Python `stdin -> stdout` starter code (Section 4.5).
 * **Acceptance Criteria:** Parsing invalid delimiter chains either auto-inserts a converter or emits a clear line-numbered compile error; unknown operators produce valid, compilable micro-tool templates.
 
 ### Phase 3: Cost-Based Optimizer Passes

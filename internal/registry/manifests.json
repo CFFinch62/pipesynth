@@ -718,14 +718,62 @@
       ]
     },
     {
+      "id": "coreutils.tr.to_lines",
+      "binary": "tr",
+      "package": "coreutils",
+      "category": "format",
+      "algebraic_op": "NulToLines",
+      "dsl_name": "to_lines",
+      "description": "Turn NUL-terminated records into lines. A newline inside a record becomes a NUL byte, so the record stays whole and to_nul restores it.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "null"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "\\0\\n",
+        "\\n\\0"
+      ]
+    },
+    {
+      "id": "coreutils.tr.to_nul",
+      "binary": "tr",
+      "package": "coreutils",
+      "category": "format",
+      "algebraic_op": "LinesToNul",
+      "dsl_name": "to_nul",
+      "description": "Turn lines into NUL-terminated records. Reverses to_lines exactly.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "null",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "\\n\\0",
+        "\\0\\n"
+      ]
+    },
+    {
       "id": "util-linux.column.table",
-      "binary": "env",
-      "extra_binaries": ["column"],
+      "binary": "bash",
+      "extra_binaries": ["tr", "env", "column"],
       "package": "util-linux",
       "category": "format",
       "algebraic_op": "FormatTable",
       "dsl_name": "table",
-      "description": "Align tab-separated columns for reading. Runs in C.UTF-8 because column escapes non-ASCII text under LC_ALL=C.",
+      "description": "Align tab-separated columns for reading. NUL bytes show as ?, because column cuts lines short at them. Runs in C.UTF-8 because column escapes non-ASCII text under LC_ALL=C.",
       "params": [],
       "io_contract": {
         "inputs": [
@@ -738,11 +786,10 @@
       "complexity": {"time": "O(N)", "memory": "O(N)", "spawn_cost_weight": 2},
       "ok_exit_codes": [0],
       "argv": [
-        "LC_ALL=C.UTF-8",
-        "column",
-        "-t",
-        "-s",
-        "\t"
+        "-o",
+        "pipefail",
+        "-c",
+        "tr '\\0' '?' | env LC_ALL=C.UTF-8 column -t -s $'\\t'"
       ]
     },
     {

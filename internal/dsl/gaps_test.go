@@ -37,6 +37,9 @@ func TestFindGaps(t *testing.T) {
 		{`dir(".") | foo() | tee("t") | sha256()`, `foo() stdin null -> null {}`},
 		{`dir(".") | tee("t") | foo() | bar()`, "foo() stdin null -> newline {}\nbar() stdin newline -> newline {}"},
 		{`stdin() | cut("1") | foo()`, `foo() stdin tab -> newline {}`},
+		// When both framings meet, lines win and the compiler converts.
+		{"stream a = dir(\".\") | foo()\na | foo()", `foo() stdin newline -> newline {}`},
+		{"stream a = stdin() | foo()\nstream b = a | sha256()\nfilter_by_set(a, b)", `foo() stdin newline -> newline {}`},
 		// Columns that later stages read, through stages that keep rows intact.
 		{`stdin() | foo() | match(/x/) | sort(col=3, numeric=true) | cut("1,4-")`, `foo() stdin newline -> tab {1:text, 3:number, 4:text}`},
 		{`stdin() | foo() | group_sum("1,2", 5)`, `foo() stdin newline -> tab {1:text, 2:text, 5:number}`},
@@ -83,8 +86,6 @@ func TestFindGapsErrors(t *testing.T) {
 		{"stream a = stdin() | foo(1)\na | foo(\"x\")", `2:9: arg1 of foo is a string here but a int in an earlier call`},
 		{"stream a = stdin() | foo()\nfoo(a, a)", `2:1: foo has 2 stream(s) here but 1 on line 1`},
 		{`stdin() | foo() | uniq()`, `1:19: input foo must be sorted first`},
-		{"stream a = dir(\".\") | foo()\na | foo()", `2:5: foo reads NUL-separated input in one call and lines in another`},
-		{"stream a = stdin() | foo()\nstream b = a | sha256()\nfilter_by_set(a, b)", `1:22: foo must produce both NUL-separated and line output`},
 	} {
 		_, err := FindGaps("t.ps", c.src, core(t))
 		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {

@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phase 1 is done, as are the Phase 2 language and gap analyzer.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 and 2 are done.
 
 ## Use
 
@@ -26,7 +26,9 @@ join(users, tx)
 
 Regexes are written `/like this/`, and everything after `#` is a comment. Section 5.2 of the plan has the full rules. Tools that generate pipelines can write them as JSON graphs instead; [examples/](examples/) has each program in both forms.
 
-The compiler rejects unknown or badly typed parameters, unused streams, mixed NUL and newline streams, and inputs that are not sorted the way a tool needs. If a file is already sorted, say so with `file("x", sorted=true)`, adding `sorted_col` if it is sorted by a column.
+The compiler rejects unknown or badly typed parameters, unused streams, and inputs that are not sorted the way a tool needs. If a file is already sorted, say so with `file("x", sorted=true)`, adding `sorted_col` if it is sorted by a column.
+
+File names travel as NUL-terminated records, and the compiler converts them to lines and back as stages need. A newline inside a name shows up as a NUL byte in line output, so the name stays one record.
 
 A script exits non-zero if any stage fails, but it may have printed partial output by then, so check the exit status.
 

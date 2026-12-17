@@ -52,7 +52,8 @@ type Node struct {
 	Manifest  *registry.Manifest
 	Params    map[string]any
 	Inputs    []*Node
-	Consumers int // edges leaving this node
+	Consumers int  // edges leaving this node
+	Adapter   bool // inserted by Build to convert framing
 	Out       Stream
 }
 
@@ -204,18 +205,72 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		failNode(n.ID, "output is never used by root %q", f.Root)
 	}
 	stdin := ""
-	for _, n := range g.Nodes {
+	a := adapter{reg: reg, taken: nodes, made: map[*Node]*Node{}}
+	ordered := g.Nodes
+	g.Nodes = nil
+	for _, n := range ordered {
 		if n.Manifest.Op == "SourceStdin" {
 			if stdin != "" {
 				failNode(n.ID, "standard input is already read by %s; read it once and reuse that stream", stdin)
 			}
 			stdin = n.ID
 		}
+		// Inputs come first in the order, so their framing is known by now.
+		g.Nodes = append(g.Nodes, a.adapt(n)...)
 		if err := n.checkStreams(); err != nil {
 			failNode(n.ID, "%w", err)
 		}
+		g.Nodes = append(g.Nodes, n)
 	}
 	return g, errors.Join(errs...)
+}
+
+// adapter inserts conversions between NUL-separated and line streams.
+type adapter struct {
+	reg   *registry.Registry
+	taken map[string]*Node
+	made  map[*Node]*Node // conversion of each node's output, shared by its readers
+}
+
+// adapt rewires the inputs of n whose framing it cannot read, and returns the
+// conversion nodes that had to be created.
+func (a *adapter) adapt(n *Node) []*Node {
+	var created []*Node
+	for i, spec := range n.Manifest.IO.Inputs {
+		in := n.Inputs[i]
+		if compatible(in.Out.Delimiter, spec.Delimiter) {
+			continue
+		}
+		conv := a.made[in]
+		if conv == nil {
+			op, suffix := "NulToLines", "_lines"
+			if spec.Delimiter == "null" {
+				op, suffix = "LinesToNul", "_nul"
+			}
+			m := a.reg.Lookup(op)
+			if m == nil {
+				continue // checkStreams reports the mismatch
+			}
+			conv = &Node{ID: a.newID(in.ID + suffix), Manifest: m, Params: map[string]any{}, Inputs: []*Node{in}, Adapter: true}
+			conv.Out.Delimiter = m.IO.Output
+			a.made[in] = conv
+			created = append(created, conv)
+		} else {
+			in.Consumers-- // the existing conversion already reads it
+		}
+		conv.Consumers++
+		n.Inputs[i] = conv
+	}
+	return created
+}
+
+func (a *adapter) newID(base string) string {
+	id := base
+	for k := 2; a.taken[id] != nil; k++ {
+		id = fmt.Sprintf("%s_%d", base, k)
+	}
+	a.taken[id] = &Node{}
+	return id
 }
 
 func parseParams(m *registry.Manifest, given map[string]any) (map[string]any, error) {
@@ -289,6 +344,9 @@ func (n *Node) checkStreams() error {
 
 func (n *Node) checkOrder(spec string, in *Node) error {
 	got := in.Out.Order
+	if in.Adapter {
+		in = in.Inputs[0] // name the node the author knows
+	}
 	var want Order
 	switch {
 	case spec == "":

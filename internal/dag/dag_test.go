@@ -1,6 +1,7 @@
 package dag
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,8 +36,6 @@ func TestBuildErrors(t *testing.T) {
 		"unused node":      {a + `,` + b + `,{"id":"r","op":"Sort","inputs":["a"]}`, `node b: output is never used`},
 		"cycle":            {`{"id":"r","op":"Sort","inputs":["x"]},{"id":"x","op":"Sort","inputs":["r"]}`, `cycle: r <- x <- r`},
 		"detached cycle":   {a + `,{"id":"r","op":"Sort","inputs":["a"]},{"id":"x","op":"Sort","inputs":["x"]}`, `cycle: x <- x`},
-		"null into lines":  {`{"id":"d","op":"WalkDirectory","params":{"root":"."}},{"id":"r","op":"Sort","inputs":["d"]}`, `null-delimited`},
-		"lines into null":  {a + `,{"id":"r","op":"HashFiles","inputs":["a"]}`, `needs null`},
 		"unsorted set op":  {a + `,` + b + `,{"id":"r","op":"SetIntersect","inputs":["a","b"]}`, `input a must be sorted by whole line`},
 		"ungrouped count":  {a + `,{"id":"r","op":"CountAdjacent","inputs":["a"]}`, `must be sorted first`},
 		"wrong sort key":   {b + `,{"id":"s","op":"Sort","inputs":["b"],"params":{"col":2}},{"id":"r","op":"RepeatedByKey","inputs":["s"]}`, `must be sorted by column 1, but is sorted by column 2`},
@@ -48,6 +47,33 @@ func TestBuildErrors(t *testing.T) {
 		_, err := build(t, c.nodes)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+func TestFramingIsConverted(t *testing.T) {
+	const dir = `{"id":"d","op":"WalkDirectory","params":{"root":"."}}`
+	for _, c := range []struct{ nodes, want string }{
+		{dir + `,{"id":"r","op":"Sort","inputs":["d"]}`, "d:1 d_lines:1 r:0"},
+		{a + `,{"id":"r","op":"HashFiles","inputs":["a"]}`, "a:1 a_nul:1 r:0"},
+		{dir + `,{"id":"r","op":"HashFiles","inputs":["d"]}`, "d:1 r:0"},
+		{dir + `,{"id":"r","op":"CountBytes","inputs":["d"]}`, "d:1 r:0"},
+		// Two readers share one conversion, and an id already in use is avoided.
+		{dir + `,{"id":"d_lines","op":"Sort","inputs":["d"]},{"id":"r","op":"ZipStreams","inputs":["d_lines","d"]}`, "d:1 d_lines_2:2 d_lines:1 r:0"},
+		{dir + `,{"id":"h","op":"HashFiles","inputs":["d"]},{"id":"r","op":"ZipStreams","inputs":["h","d"]}`, "d:2 h:1 d_lines:1 r:0"},
+		{dir + `,{"id":"r","op":"ZipStreams","inputs":["d","d"]}`, "d:1 d_lines:2 r:0"},
+	} {
+		g, err := build(t, c.nodes)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		var got []string
+		for _, n := range g.Nodes {
+			got = append(got, fmt.Sprintf("%s:%d", n.ID, n.Consumers))
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.nodes, s, c.want)
 		}
 	}
 }
