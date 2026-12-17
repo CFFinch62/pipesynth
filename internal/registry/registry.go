@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -44,6 +47,7 @@ type Param struct {
 	Default  any      `json:"default,omitempty"`
 	Min      *int     `json:"min,omitempty"`
 	Enum     []string `json:"enum,omitempty"`
+	Numeric  bool     `json:"numeric,omitempty"` // the column named must hold numbers
 }
 
 // IOContract describes the streams an operator reads and writes.
@@ -97,6 +101,17 @@ func (a *Arg) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+func (a Arg) MarshalJSON() ([]byte, error) {
+	if a.If == "" {
+		return json.Marshal(a.Text)
+	}
+	return json.Marshal(struct {
+		If   string   `json:"if"`
+		Args []string `json:"args"`
+		Else []string `json:"else,omitempty"`
+	}{a.If, a.Args, a.Else})
+}
+
 // Placeholder matches {{name}} and {{name|format}} in an argument. The name is
 // a parameter, or in:NAME for the path of a stream_arg input.
 var Placeholder = regexp.MustCompile(`\{\{((?:in:)?\w+)(?:\|(\w+))?\}\}`)
@@ -105,7 +120,8 @@ var (
 	categories = []string{"ingest", "filter", "project", "order", "reduce", "join", "set_op", "format", "system"}
 	delimiters = []string{"newline", "tab", "null", "raw_bytes"}
 	inputModes = []string{"stdin", "stream_arg"}
-	paramTypes = []string{"string", "regex", "awk", "char", "path", "int", "bool", "columns", "column_list", "enum", "command", "workers"}
+	paramTypes = []string{"string", "regex", "awk", "char", "path", "int", "number", "column", "bool", "columns", "column_list", "enum", "command", "workers"}
+	dslName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	orderSpec  = regexp.MustCompile(`^(line|grouped|param:\w+)$`)
 	outOrders  = []string{"none", "preserve", "line", "first_column", "sort_params", "asserted"}
 	formats    = map[string][]string{"sed": {"regex", "string"}, "awk": {"column_list"}, "awkfs": {"char"}}
@@ -117,28 +133,86 @@ type Registry struct{ byOp, byDSL map[string]*Manifest }
 // Core returns the built-in registry.
 func Core() (*Registry, error) { return Load(coreManifests) }
 
+// File is the JSON form of a set of manifests.
+type File struct {
+	Version   string      `json:"version"`
+	Manifests []*Manifest `json:"manifests"`
+}
+
+// Version is the manifest format this package reads and writes.
+const Version = "2.0.0"
+
 // Load parses and checks a manifest file.
 func Load(data []byte) (*Registry, error) {
-	var file struct {
-		Version   string      `json:"version"`
-		Manifests []*Manifest `json:"manifests"`
-	}
-	if err := decodeStrict(data, &file); err != nil {
-		return nil, fmt.Errorf("manifests: %w", err)
-	}
 	r := &Registry{byOp: map[string]*Manifest{}, byDSL: map[string]*Manifest{}}
-	ids := map[string]bool{}
+	return r, r.Add(data)
+}
+
+// AddTools adds the manifest of every tool in a directory, which holds one
+// subdirectory per tool.
+func (r *Registry) AddTools(dir string) error {
+	if _, err := os.ReadDir(dir); err != nil {
+		return err
+	}
+	paths, err := filepath.Glob(filepath.Join(globEscape(dir), "*", "manifest.json"))
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := r.Add(data); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+func globEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
+}
+
+// Add parses a manifest file and adds its operators.
+func (r *Registry) Add(data []byte) error {
+	var file File
+	if err := decodeStrict(data, &file); err != nil {
+		return fmt.Errorf("manifests: %w", err)
+	}
+	if file.Version != Version {
+		return fmt.Errorf("manifests: version %q is not supported; want %q", file.Version, Version)
+	}
 	var errs []error
 	for _, m := range file.Manifests {
 		if err := m.check(); err != nil {
 			errs = append(errs, fmt.Errorf("manifest %q: %w", m.ID, err))
 		}
-		if ids[m.ID] || r.byDSL[m.DSLName] != nil || r.byOp[m.Op] != nil {
+		if r.hasID(m.ID) || r.byDSL[m.DSLName] != nil || r.byOp[m.Op] != nil {
 			errs = append(errs, fmt.Errorf("manifest %q: duplicate id, dsl_name or algebraic_op", m.ID))
+			continue
 		}
-		ids[m.ID], r.byDSL[m.DSLName], r.byOp[m.Op] = true, m, m
+		r.byDSL[m.DSLName], r.byOp[m.Op] = m, m
 	}
-	return r, errors.Join(errs...)
+	return errors.Join(errs...)
+}
+
+func (r *Registry) hasID(id string) bool {
+	for _, m := range r.byOp {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// With returns a copy of the registry that also has the given manifests.
+func (r *Registry) With(manifests ...*Manifest) *Registry {
+	c := &Registry{byOp: maps.Clone(r.byOp), byDSL: maps.Clone(r.byDSL)}
+	for _, m := range manifests {
+		c.byOp[m.Op], c.byDSL[m.DSLName] = m, m
+	}
+	return c
 }
 
 // Lookup returns the manifest for an operator, or nil.
@@ -171,8 +245,11 @@ func (m *Manifest) check() error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
-	if m.ID == "" || m.Binary == "" || m.Op == "" || m.DSLName == "" {
-		fail("id, binary, algebraic_op and dsl_name are required")
+	if m.ID == "" || m.Binary == "" || m.Op == "" {
+		fail("id, binary and algebraic_op are required")
+	}
+	if !dslName.MatchString(m.DSLName) {
+		fail("dsl_name %q must be a name made of letters, digits and '_'", m.DSLName)
 	}
 	if !slices.Contains(categories, m.Category) {
 		fail("unknown category %q", m.Category)

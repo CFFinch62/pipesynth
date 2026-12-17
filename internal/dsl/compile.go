@@ -53,18 +53,27 @@ func Compile(file, src string, reg *registry.Registry) (g *dag.Graph, warnings [
 	if len(errs.errs) > 0 { // later checks would only repeat what is wrong
 		return nil, nil, errs.err()
 	}
-	l := &lowerer{reg: reg, errorList: errs, pos: map[string]Pos{}, declared: map[string]*declaration{}, streams: map[string]*stream{}}
-	f := l.program(prog)
-	f.Name = pipelineName(file)
-	if len(errs.errs) > 0 {
-		return nil, nil, errs.err()
-	}
-	g, err = dag.Build(f, reg)
-	if err != nil {
-		l.locate(err)
+	g, l := lower(prog, errs, reg)
+	if g == nil {
 		return nil, nil, errs.err()
 	}
 	return g, l.warnings, nil
+}
+
+// lower translates and validates a program, returning a nil graph on errors.
+func lower(prog *program, errs *errorList, reg *registry.Registry) (*dag.Graph, *lowerer) {
+	l := &lowerer{reg: reg, errorList: errs, pos: map[string]Pos{}, declared: map[string]*declaration{}, streams: map[string]*stream{}}
+	f := l.program(prog)
+	f.Name = pipelineName(errs.file)
+	if len(errs.errs) > 0 {
+		return nil, l
+	}
+	g, err := dag.Build(f, reg)
+	if err != nil {
+		l.locate(err)
+		return nil, l
+	}
+	return g, l
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
@@ -286,7 +295,11 @@ func (l *lowerer) call(st stage, id, pipedID string, piped bool) bool {
 	}
 
 	if m == nil {
-		l.add(st.pos, "unknown function %s; run pipesynth ops for a list", st.name)
+		if s := Suggest(st.name, l.reg); s != "" {
+			l.add(st.pos, "unknown function %s; did you mean %s?", st.name, s)
+		} else {
+			l.add(st.pos, "unknown function %s; list functions with pipesynth ops, or write this one with pipesynth gaps", st.name)
+		}
 		return false
 	}
 	node.Op = m.Op

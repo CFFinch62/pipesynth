@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+# {{.Binary}}: {{comment .Description}}
+#
+{{- if .IO.Inputs}}
+# Reads {{framing (index .IO.Inputs 0).Delimiter}} from standard input and writes {{framing .IO.Output}} to
+# standard output.
+{{- else}}
+# Writes {{framing .IO.Output}} to standard output.
+{{- end}}
+# Exit status: 0 success, 1 failure, 2 bad arguments.
+# Records are bytes, so any input is safe and no locale applies.
+
+import argparse
+import os
+import signal
+import sys
+
+{{if .IO.Inputs}}IN_DELIM = b"{{delim (index .IO.Inputs 0).Delimiter}}"
+{{end}}OUT_DELIM = b"{{delim .IO.Output}}"
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(prog="{{.Binary}}", add_help=False, allow_abbrev=False)
+{{- range .Params}}
+{{- if eq .Type "bool"}}
+    parser.add_argument("--{{.Name}}", dest="opt_{{.Name}}", action="store_true")
+{{- else}}
+    parser.add_argument("--{{.Name}}", dest="opt_{{.Name}}", type={{if eq .Type "int"}}int{{else if eq .Type "number"}}float{{else}}os.fsencode{{end}}{{if .Required}}, required=True{{end}})
+{{- end}}
+{{- end}}
+{{- range $i, $in := .IO.Inputs}}{{if $i}}
+    parser.add_argument("{{$in.Name}}", type=argparse.FileType("rb"))  # {{framing $in.Delimiter}}
+{{- end}}{{end}}
+    return parser.parse_args()
+
+
+def write_record(rec):
+    sys.stdout.buffer.write(rec + OUT_DELIM)
+
+{{if .IO.Inputs}}
+def records(stream, delim):
+    """Yield each record without its delimiter."""
+    rest = b""
+    while True:
+        chunk = stream.read1(65536)
+        if not chunk:
+            break
+        parts = (rest + chunk).split(delim)
+        rest = parts.pop()
+        yield from parts
+    if rest:
+        yield rest
+
+
+def process_record(rec, args):
+    # TODO: called once per input record. This version copies its input.
+    write_record(rec)
+
+
+def finish(args):
+    # TODO: called after the last record. Output any totals here.
+    pass
+{{else}}
+def generate(args):
+    # TODO: output every record.
+    write_record(b"example")
+{{end}}
+
+def main():
+    # Let a reader such as head close the pipe early without a traceback.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    args = parse_args()
+    sys.exit("{{.Binary}}: not implemented yet")  # TODO: delete this line once the tool works
+{{- if .IO.Inputs}}
+    for rec in records(sys.stdin.buffer, IN_DELIM):
+        process_record(rec, args)
+    finish(args)
+{{- else}}
+    generate(args)
+{{- end}}
+    sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    main()

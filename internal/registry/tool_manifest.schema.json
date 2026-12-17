@@ -11,7 +11,7 @@
     "package": { "type": "string", "description": "System package that provides the tool, or 'custom'" },
     "category": { "$ref": "#/$defs/category" },
     "algebraic_op": { "type": "string", "minLength": 1, "description": "Operator name used in DAG files; unique" },
-    "dsl_name": { "type": "string", "minLength": 1, "description": "Function name used in the DSL; unique" },
+    "dsl_name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Function name used in the DSL; unique" },
     "description": { "type": "string" },
     "params": {
       "type": "array",
@@ -25,7 +25,8 @@
           "required": { "type": "boolean" },
           "default": { "description": "Used when the parameter is absent" },
           "min": { "type": "integer", "description": "Lowest allowed int; 1 if absent" },
-          "enum": { "type": "array", "items": { "type": "string" }, "description": "Allowed values for type enum" }
+          "enum": { "type": "array", "items": { "type": "string" }, "description": "Allowed values for type enum" },
+          "numeric": { "type": "boolean", "description": "For type column: the column must hold numbers" }
         }
       }
     },
@@ -94,7 +95,7 @@
     "category": { "enum": ["ingest", "filter", "project", "order", "reduce", "join", "set_op", "format", "system"] },
     "delimiter": { "enum": ["newline", "tab", "null", "raw_bytes"] },
     "input_mode": { "enum": ["stdin", "stream_arg"] },
-    "param_type": { "enum": ["string", "regex", "awk", "char", "path", "int", "bool", "columns", "column_list", "enum", "command", "workers"] },
+    "param_type": { "enum": ["string", "regex", "awk", "char", "path", "int", "number", "column", "bool", "columns", "column_list", "enum", "command", "workers"] },
     "output_order": { "enum": ["none", "preserve", "line", "first_column", "sort_params", "asserted"] }
   }
 }

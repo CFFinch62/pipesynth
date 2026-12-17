@@ -3,6 +3,7 @@ package registry
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -70,6 +71,7 @@ func TestLoadRejectsBadManifests(t *testing.T) {
 		{`[0]`, `[1]`, "must include 0"},
 		{`"filter"`, `"filtre"`, "unknown category"},
 		{`"binary"`, `"binray"`, "unknown field"},
+		{`"dsl_name":"x"`, `"dsl_name":"a b"`, "must be a name"},
 	} {
 		_, err := Load(wrap(strings.Replace(good, c.old, c.new, 1)))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -78,6 +80,56 @@ func TestLoadRejectsBadManifests(t *testing.T) {
 	}
 	if _, err := Load(wrap(good + "," + good)); err == nil {
 		t.Error("duplicate manifest accepted")
+	}
+}
+
+// Writing a manifest and reading it back must not lose anything.
+func TestManifestRoundTrip(t *testing.T) {
+	core, err := Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(File{Version, core.All()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(core.All(), again.All()) {
+		t.Error("manifests changed")
+	}
+}
+
+func TestAddTools(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "my [tools]")
+	write := func(tool, data string) {
+		if err := os.MkdirAll(filepath.Join(dir, tool), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, tool, "manifest.json"), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const tool = `{"version":"2.0.0","manifests":[{"id":"custom.x","binary":"ps_x","package":"custom","category":"system","algebraic_op":"custom.x","dsl_name":"x","description":"","params":[],
+		"io_contract":{"inputs":[],"output_delimiter":"newline","output_order":"none","stateless_row":false},"complexity":{"time":"O(N)","memory":"O(1)","spawn_cost_weight":1},"ok_exit_codes":[0],"argv":[]}]}`
+	r, _ := Core()
+	if err := r.AddTools(dir); err == nil {
+		t.Error("missing directory accepted")
+	}
+	write("x", tool)
+	if err := r.AddTools(dir); err != nil || r.LookupDSL("x") == nil {
+		t.Errorf("tool not added: %v", err)
+	}
+	write("y", strings.ReplaceAll(strings.ReplaceAll(tool, `custom.x`, `custom.y`), `"dsl_name":"x"`, `"dsl_name":"sort"`))
+	r, _ = Core()
+	if err := r.AddTools(dir); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Errorf("tool replaced a core function: %v", err)
+	}
+	write("y", strings.Replace(tool, "2.0.0", "3.0.0", 1))
+	if err := r.AddTools(dir); err == nil {
+		t.Error("unsupported version accepted")
 	}
 }
 
@@ -94,6 +146,7 @@ func TestParamParse(t *testing.T) {
 		{"columns", "1,3-5", "1,3-5"}, {"columns", "2-", "2-"}, {"columns", "0", nil}, {"columns", "1;id", nil},
 		{"column_list", "1,2", "1,2"}, {"column_list", "1-2", nil},
 		{"char", ":", ":"}, {"char", "::", nil},
+		{"number", 1.5, 1.5}, {"number", "1", nil}, {"column", 2.0, 2}, {"column", 0.0, nil},
 		{"workers", "auto", "auto"}, {"workers", 4.0, 4}, {"workers", 0.0, nil},
 		{"command", []any{"echo", "a b"}, []string{"echo", "a b"}}, {"command", "echo hi", nil}, {"command", []any{}, nil},
 	} {

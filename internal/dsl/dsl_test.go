@@ -167,7 +167,9 @@ func TestErrors(t *testing.T) {
 		{"stdin() | sort(1x)\nfile(\"a) | x()\n\nstdin() |\n  | sort()", "1:17: expected \",\" or the \")\" for line 1, column 15, found \"x\"\n2:6: string is missing its closing \"\n5:3: expected a stream or function name, found \"|\""},
 		// Names
 		{``, `1:1: the program has no output`},
-		{`stdin() | srot()`, `1:11: unknown function srot`},
+		{`stdin() | srot()`, `1:11: unknown function srot; did you mean sort?`},
+		{`stdin() | InnerJoin()`, `1:11: unknown function InnerJoin; did you mean join?`},
+		{`stdin() | true()`, `1:11: "true" is reserved`},
 		{`nope | sort()`, `1:1: unknown stream nope`},
 		{`stdin`, `1:1: unknown stream stdin; to call the function, write stdin(...)`},
 		{"a | sort()\nstream a = stdin()", `1:1: stream a is not defined yet; its definition is on line 2`},
@@ -175,7 +177,7 @@ func TestErrors(t *testing.T) {
 		{"stream a = stdin()\nstream a = file(\"x\")\na", `2:8: stream a is already defined on line 1`},
 		{"stream a = file(\"x\")\nstdin()", `1:8: stream a is never used`},
 		{"stdin()\nfile(\"a\")", `2:1: only one pipeline can produce the output, and line 1 already does`},
-		{"stream a = nope()\na | sort()", `1:12: unknown function nope`},
+		{"stream a = nope()\na | sort()", `1:12: unknown function nope; list functions`},
 		// Arguments
 		{`stdin() | sort(column=1)`, `1:16: sort has no parameter column; it takes col, numeric, desc, unique`},
 		{`stdin() | sort(1, col=2)`, `1:19: col is given twice`},
@@ -245,6 +247,9 @@ func FuzzCompile(f *testing.F) {
 	f.Add("@opt mode = \"fastest\"\nstream a = stdin() | parallel([\"x\",])\na | emit(\"o\")\n|")
 	reg := core(f)
 	f.Fuzz(func(t *testing.T, src string) {
+		if _, err := FindGaps("f.ps", src, reg); err != nil && err.Error() == "" {
+			t.Errorf("empty error for %q", src)
+		}
 		g, _, err := Compile("f.ps", src, reg)
 		if err == nil {
 			emit.Bash(g)

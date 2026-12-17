@@ -26,8 +26,13 @@ func (p *Param) Parse(v any) (any, error) {
 			return b, nil
 		}
 		return nil, errors.New("must be true or false")
-	case "int":
+	case "int", "column":
 		return p.parseInt(v)
+	case "number":
+		if f, ok := v.(float64); ok {
+			return f, nil
+		}
+		return nil, errors.New("must be a number")
 	case "workers":
 		if v == "auto" {
 			return "auto", nil
@@ -166,6 +171,9 @@ func (m *Manifest) word(text string, params map[string]any, inputs map[string]st
 }
 
 func format(v any, how string) string {
+	if f, ok := v.(float64); ok { // Sprint would write large numbers as 1e+06
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
 	s, ok := v.(string)
 	if !ok {
 		return fmt.Sprint(v)

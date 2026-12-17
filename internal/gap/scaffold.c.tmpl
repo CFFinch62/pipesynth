@@ -1,0 +1,179 @@
+/* {{.Binary}}: {{comment .Description}}
+ *
+{{- if .IO.Inputs}}
+ * Reads {{framing (index .IO.Inputs 0).Delimiter}} from standard input and writes {{framing .IO.Output}} to
+ * standard output.
+{{- else}}
+ * Writes {{framing .IO.Output}} to standard output.
+{{- end}}
+ * Exit status: 0 success, 1 failure, 2 bad arguments.
+ * Text is handled as bytes: without a setlocale() call, C runs in the C locale.
+ *
+ * Build: {{.Build}}
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+
+{{if .IO.Inputs}}#define IN_DELIM '{{delim (index .IO.Inputs 0).Delimiter}}'
+{{end}}#define OUT_DELIM '{{delim .IO.Output}}'
+{{range .Params}}
+{{- if eq .Type "int"}}
+static long opt_{{.Name}};
+static int has_{{.Name}};
+{{- else if eq .Type "number"}}
+static double opt_{{.Name}};
+static int has_{{.Name}};
+{{- else if eq .Type "bool"}}
+static int opt_{{.Name}};
+{{- else if eq .Type "regex"}}
+static const char *opt_{{.Name}}; /* {{if not .Required}}NULL if not given; {{end}}an extended regex, see regcomp(3) */
+{{- else}}
+static const char *opt_{{.Name}};{{if not .Required}} /* NULL if not given */{{end}}
+{{- end}}
+{{- end}}
+{{- range $i, $in := .IO.Inputs}}{{if $i}}
+static FILE *{{$in.Name}}; /* {{framing $in.Delimiter}} */
+{{- end}}{{end}}
+
+static void die(const char *msg) {
+    fprintf(stderr, "{{.Binary}}: %s\n", msg);
+    exit(1);
+}
+
+static void bad_args(const char *msg, const char *arg) {
+    fprintf(stderr, "{{.Binary}}: %s%s\n", msg, arg);
+    exit(2);
+}
+
+/* TODO: delete this function and the call to it once the tool works. */
+static void not_implemented(void) {
+    die("not implemented yet");
+}
+
+static void write_record(const char *rec, size_t len) {
+    if (fwrite(rec, 1, len, stdout) != len || putchar(OUT_DELIM) == EOF)
+        die("cannot write output");
+}
+{{if .IO.Inputs}}
+/* TODO: called once per input record. rec has no delimiter and ends in '\0'.
+ * This version copies its input. */
+static void process_record(char *rec, size_t len) {
+    write_record(rec, len);
+}
+
+/* TODO: called after the last record. Output any totals here. */
+static void finish(void) {
+}
+{{else}}
+/* TODO: output every record. */
+static void generate(void) {
+    write_record("example", 7);
+}
+{{end}}
+{{- $value := false}}{{$int := false}}{{$number := false}}
+{{- range .Params}}{{if ne .Type "bool"}}{{$value = true}}{{end}}{{if eq .Type "int"}}{{$int = true}}{{end}}{{if eq .Type "number"}}{{$number = true}}{{end}}{{end}}
+{{- if $value}}
+/* Returns the text after prefix, or NULL if arg does not start with it. */
+static const char *option(const char *arg, const char *prefix) {
+    size_t n = strlen(prefix);
+    return strncmp(arg, prefix, n) == 0 ? arg + n : NULL;
+}
+{{end}}
+{{- if $int}}
+static long to_long(const char *s) {
+    char *end;
+    long v;
+    errno = 0;
+    v = strtol(s, &end, 10);
+    if (end == s || *end != '\0' || errno != 0)
+        bad_args("not an integer: ", s);
+    return v;
+}
+{{end}}
+{{- if $number}}
+static double to_double(const char *s) {
+    char *end;
+    double v;
+    errno = 0;
+    v = strtod(s, &end);
+    if (end == s || *end != '\0' || errno != 0)
+        bad_args("not a number: ", s);
+    return v;
+}
+{{end}}
+static void parse_args(int argc, char **argv) {
+    int i;
+    for (i = 1; i < argc; i++) {
+{{- if $value}}
+        const char *v;
+{{- end}}
+        if (strcmp(argv[i], "--") == 0) {
+            i++;
+            break;
+        }
+{{- range .Params}}
+{{- if eq .Type "bool"}}
+        if (strcmp(argv[i], "--{{.Name}}") == 0) {
+            opt_{{.Name}} = 1;
+            continue;
+        }
+{{- else}}
+        if ((v = option(argv[i], "--{{.Name}}=")) != NULL) {
+{{- if eq .Type "int"}}
+            opt_{{.Name}} = to_long(v);
+            has_{{.Name}} = 1;
+{{- else if eq .Type "number"}}
+            opt_{{.Name}} = to_double(v);
+            has_{{.Name}} = 1;
+{{- else}}
+            opt_{{.Name}} = v;
+{{- end}}
+            continue;
+        }
+{{- end}}
+{{- end}}
+        bad_args("unknown argument: ", argv[i]);
+    }
+{{- range .Params}}{{if .Required}}
+    if ({{if or (eq .Type "int") (eq .Type "number")}}!has_{{.Name}}{{else}}opt_{{.Name}} == NULL{{end}})
+        bad_args("missing argument: ", "--{{.Name}}");
+{{- end}}{{end}}
+{{- range $i, $in := .IO.Inputs}}{{if $i}}
+    if (i >= argc)
+        bad_args("missing argument: ", "{{$in.Name}} file");
+    if (({{$in.Name}} = fopen(argv[i++], "rb")) == NULL)
+        bad_args("cannot open ", argv[i - 1]);
+{{- end}}{{end}}
+    if (i < argc)
+        bad_args("unexpected argument: ", argv[i]);
+}
+
+int main(int argc, char **argv) {
+{{- if .IO.Inputs}}
+    char *rec = NULL;
+    size_t cap = 0;
+    ssize_t len;
+{{end}}
+    parse_args(argc, argv);
+    not_implemented();
+{{if .IO.Inputs}}
+    while ((len = getdelim(&rec, &cap, IN_DELIM, stdin)) != -1) {
+        if (len > 0 && rec[len - 1] == IN_DELIM)
+            rec[--len] = '\0';
+        process_record(rec, (size_t)len);
+    }
+    if (!feof(stdin))
+        die("cannot read input");
+    free(rec);
+    finish();
+{{- else}}
+    generate();
+{{- end}}
+    if (fflush(stdout) != 0)
+        die("cannot write output");
+    return 0;
+}

@@ -1,10 +1,10 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phase 1 and the Phase 2 language are done.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phase 1 is done, as are the Phase 2 language and gap analyzer.
 
 ## Use
 
-Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux.
+Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux. The tests also need a C compiler and Python 3.
 
 ```sh
 go build -o pipesynth ./cmd/pipesynth
@@ -30,6 +30,18 @@ The compiler rejects unknown or badly typed parameters, unused streams, mixed NU
 
 A script exits non-zero if any stage fails, but it may have printed partial output by then, so check the exit status.
 
+## Add a missing tool
+
+If a program calls a function that does not exist, `gaps` starts it for you:
+
+```sh
+./pipesynth gaps visits.ps                 # writes tools/NAME/ for each missing function; -lang python for Python
+./pipesynth build -tools tools -o visits.sh visits.ps
+PATH="$PWD/tools/NAME:$PATH" ./visits.sh
+```
+
+Each directory holds starter code, a specification (`gap_spec.json`) and the manifest that tells the compiler about the tool. Put a comment beside the call and it becomes the tool's description. Finish the TODOs, compile the C version with the command at the top of its source, and check that the manifest matches what you wrote. Until then the tool exits with an error.
+
 ## Layout
 
 | Path | Purpose |
@@ -37,6 +49,7 @@ A script exits non-zero if any stage fails, but it may have printed partial outp
 | `internal/registry` | Tool manifests, their schema, parameter checking and argument rendering |
 | `internal/dsl` | Language lexer, parser and translation to graphs |
 | `internal/dag` | Graph validation, and delimiter and sort-order tracking |
+| `internal/gap` | Specifications and starter code for missing tools |
 | `internal/emit` | Bash script generation |
 | `internal/shell` | Shell quoting |
 | `prototype` | The original Python prototype, kept for reference |

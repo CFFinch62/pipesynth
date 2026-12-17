@@ -13,7 +13,7 @@
         {"name": "path", "type": "path", "required": true},
         {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
         {"name": "sorted", "type": "bool", "default": false},
-        {"name": "sorted_col", "type": "int"}
+        {"name": "sorted_col", "type": "column"}
       ],
       "io_contract": {
         "inputs": [],
@@ -38,7 +38,7 @@
       "params": [
         {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
         {"name": "sorted", "type": "bool", "default": false},
-        {"name": "sorted_col", "type": "int"}
+        {"name": "sorted_col", "type": "column"}
       ],
       "io_contract": {
         "inputs": [],
@@ -62,7 +62,7 @@
         {"name": "command", "type": "string", "required": true},
         {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
         {"name": "sorted", "type": "bool", "default": false},
-        {"name": "sorted_col", "type": "int"}
+        {"name": "sorted_col", "type": "column"}
       ],
       "io_contract": {
         "inputs": [],
@@ -287,7 +287,7 @@
       "dsl_name": "repeated_by_key",
       "description": "Keep every row after the first in each run of rows that share a key column.",
       "params": [
-        {"name": "key_col", "type": "int", "default": 1}
+        {"name": "key_col", "type": "column", "default": 1}
       ],
       "io_contract": {
         "inputs": [
@@ -375,7 +375,7 @@
       "dsl_name": "sort",
       "description": "Sort by the whole line, or by one tab-separated column.",
       "params": [
-        {"name": "col", "type": "int"},
+        {"name": "col", "type": "column"},
         {"name": "numeric", "type": "bool", "default": false},
         {"name": "desc", "type": "bool", "default": false},
         {"name": "unique", "type": "bool", "default": false}
@@ -428,7 +428,7 @@
       "description": "Sum a column per distinct key. The key may span several columns. Row order is unspecified.",
       "params": [
         {"name": "key_cols", "type": "column_list", "required": true},
-        {"name": "val_col", "type": "int", "required": true},
+        {"name": "val_col", "type": "column", "required": true, "numeric": true},
         {"name": "decimals", "type": "int", "min": 0}
       ],
       "io_contract": {
@@ -553,8 +553,8 @@
       "dsl_name": "join",
       "description": "Join two tab-separated streams on a column. Outputs the key, the other left columns, then the other right columns.",
       "params": [
-        {"name": "left_col", "type": "int", "default": 1},
-        {"name": "right_col", "type": "int", "default": 1}
+        {"name": "left_col", "type": "column", "default": 1},
+        {"name": "right_col", "type": "column", "default": 1}
       ],
       "io_contract": {
         "inputs": [

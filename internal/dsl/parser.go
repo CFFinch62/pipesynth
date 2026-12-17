@@ -7,7 +7,8 @@ import (
 
 type program struct {
 	opts      []option
-	pipelines []*pipeline // in source order
+	pipelines []*pipeline    // in source order
+	comments  map[int]string // by line
 }
 
 type option struct {
@@ -70,7 +71,12 @@ type bailout struct{}
 
 func parse(src string, errs *errorList) *program {
 	p := &parser{toks: lex(src), errs: errs}
-	prog := &program{}
+	prog := &program{comments: map[int]string{}}
+	for _, t := range p.toks {
+		if (t.kind == tokNewline || t.kind == tokEOF) && t.text != "" {
+			prog.comments[t.pos.Line] = t.text
+		}
+	}
 	for {
 		p.newlines()
 		if p.peek().kind == tokEOF {
@@ -210,13 +216,14 @@ func (p *parser) pipeline(pl *pipeline) {
 			}
 			return
 		}
+		if reserved[name.text] {
+			p.fail(name.pos, "%q is reserved and cannot be used here", name.text)
+		}
 		st := stage{pos: name.pos, name: name.text}
 		if p.isPunct("(") {
 			st.call, st.args = true, p.args()
 		} else if len(pl.stages) > 0 {
 			p.unexpected(`"(" after function name ` + name.text)
-		} else if reserved[name.text] {
-			p.fail(name.pos, "%q is reserved and cannot start a pipeline", name.text)
 		}
 		pl.stages = append(pl.stages, st)
 		if !p.pipe() {

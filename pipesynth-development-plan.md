@@ -96,13 +96,23 @@ The schema is [internal/registry/tool_manifest.schema.json](internal/registry/to
 * **Exit status:** `ok_exit_codes` (for example `[0, 1]` for `grep`, where 1 means no match), `closes_early` for tools such as `head` that cause SIGPIPE upstream, and `stderr_is_failure` for tools such as `bc` that exit 0 on errors.
 
 ### 4.4 Gap Analyzer Specification
-When the DAG Planner produces a node whose `algebraic_op` and `io_contract` cannot be satisfied by any registered tool (or valid composition of registered tools), the Gap Analyzer emits a **Missing Tool Specification (`gap_spec.json`)**:
-* **Required Output:**
-  1. `gap_id`: Unique identifier for the missing atomic step.
-  2. `functional_description`: Plain-English specification of the exact input-to-output transformation.
-  3. `input_schema` & `output_schema`: Field positions, types, and delimiters (`\t` or `\0`).
-  4. `constraints`: Memory ceiling (must be $O(1)$ streaming unless explicitly marked stateful), zero external runtime dependencies preferred (C99, Zig, Rust, or minimal Python/awk).
-  5. `scaffolding_code`: Auto-generated source file with standard `stdin` line-loop, `LC_ALL=C` handling, `stderr` error reporting, and exit-code contract pre-wired.
+A function that no manifest provides is a gap. `pipesynth gaps program.ps` infers its contract from how the program uses it and writes a directory `tools/NAME` holding three files:
+
+1. **`gap_spec.json`:** the missing tool's specification.
+   * `gap_id`, `function` and `called_at` (source positions).
+   * `functional_description`: the comment beside the call, or a TODO.
+   * `params`: names, types and example values. Unnamed values become `arg1`, `arg2` and so on. A parameter that some calls leave out is optional.
+   * `input_schema` and `output_schema`: framing taken from the neighbouring stages, and the output columns that later stages read.
+   * `constraints`: O(1) memory unless the task needs state, no third-party dependencies, byte semantics, and the exit codes.
+2. **`manifest.json`:** a normal manifest (Section 4.3), so `build -tools tools` treats the tool like any other. It starts from cautious assumptions, such as unsorted output. Edit it if the tool guarantees more.
+3. **Starter code** in C99 or Python: argument parsing, a record loop without a length limit, NUL or newline framing, and error reporting.
+
+Rules:
+
+* Starter code exits with "not implemented yet" until its author removes that line. Copying input through unchanged would let a pipeline give wrong results without an error.
+* Existing tool directories are never overwritten.
+* Apart from its gaps, the program must be valid. A name close to an existing function is reported as a possible typo.
+* Scripts find custom tools on `PATH`.
 
 ---
 
@@ -273,7 +283,7 @@ Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compil
 * **Deliverables:**
   * (Done) Implement lexer and recursive-descent parser for the PipeSynth DSL (Section 5.2), with positioned errors for syntax, arguments, delimiters and sort order.
   * Implement type/delimiter inference across DAG edges (automatically inserting `tr` or `awk` delimiter adapters when adjacent tools disagree on field separators).
-  * Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json` + C99/Python `stdin -> stdout` boilerplate templates.
+  * (Done) Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json`, a manifest, and C99/Python `stdin -> stdout` starter code (Section 4.4).
 * **Acceptance Criteria:** Parsing invalid delimiter chains either auto-inserts a converter or emits a clear line-numbered compile error; unknown operators produce valid, compilable micro-tool templates.
 
 ### Phase 3: Cost-Based Optimizer Passes

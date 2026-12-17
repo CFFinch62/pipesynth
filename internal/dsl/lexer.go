@@ -46,7 +46,8 @@ func (t token) describe() string {
 }
 
 // lex splits source into tokens, ending with tokEOF. Lexical errors become
-// tokError tokens so that the parser can report them and carry on.
+// tokError tokens so that the parser can report them and carry on. A comment
+// becomes the text of the token that ends its line.
 func lex(src string) []token {
 	var toks []token
 	for n, line := range strings.Split(src, "\n") {
@@ -55,7 +56,8 @@ func lex(src string) []token {
 			toks = append(toks, l.tok)
 		}
 		end := Pos{n + 1, utf8.RuneCountInString(line) + 1}
-		toks = append(toks, token{kind: tokNewline, pos: end})
+		comment := strings.TrimSpace(strings.TrimLeft(line[l.i:], "#"))
+		toks = append(toks, token{kind: tokNewline, text: comment, pos: end})
 	}
 	// Splitting yields one more line than there are newlines.
 	toks[len(toks)-1].kind = tokEOF
