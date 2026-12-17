@@ -117,11 +117,11 @@ func tmpPath(n *dag.Node) string { return `"$tmp/` + n.ID + `"` }
 func (e *emitter) markEarly(g *dag.Graph) {
 	for i := len(g.Nodes) - 1; i >= 0; i-- { // consumers first
 		n := g.Nodes[i]
-		if !n.Manifest.ClosesEarly && !e.early[n] {
-			continue
-		}
-		for _, in := range n.Inputs {
-			if !shared(in) {
+		for i, in := range n.Inputs {
+			// A tool that closes early abandons its standard input. Once its own
+			// output is closed, it abandons every input.
+			abandons := e.early[n] || n.Manifest.ClosesEarly && n.Manifest.IO.Inputs[i].Mode == "stdin"
+			if abandons && !shared(in) {
 				e.early[in] = true
 			}
 		}

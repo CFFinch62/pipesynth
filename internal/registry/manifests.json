@@ -217,6 +217,7 @@
       },
       "complexity": {"time": "O(N)", "memory": "O(K)", "spawn_cost_weight": 3},
       "ok_exit_codes": [0, 1],
+      "closes_early": true,
       "argv": [
         "-aF",
         {"if": "whole_line", "args": ["-x"]},
@@ -373,12 +374,13 @@
       "category": "order",
       "algebraic_op": "Sort",
       "dsl_name": "sort",
-      "description": "Sort by the whole line, or by one tab-separated column.",
+      "description": "Sort by the whole line, or by one tab-separated column. buffer is the memory to use, such as \"256M\".",
       "params": [
         {"name": "col", "type": "column"},
         {"name": "numeric", "type": "bool", "default": false},
         {"name": "desc", "type": "bool", "default": false},
-        {"name": "unique", "type": "bool", "default": false}
+        {"name": "unique", "type": "bool", "default": false},
+        {"name": "buffer", "type": "string"}
       ],
       "io_contract": {
         "inputs": [
@@ -391,6 +393,7 @@
       "complexity": {"time": "O(N log N)", "memory": "O(N)", "spawn_cost_weight": 5},
       "ok_exit_codes": [0],
       "argv": [
+        {"if": "buffer", "args": ["-S", "{{buffer}}"]},
         {"if": "numeric", "args": ["-n"]},
         {"if": "desc", "args": ["-r"]},
         {"if": "unique", "args": ["-u"]},
@@ -826,7 +829,7 @@
       "category": "system",
       "algebraic_op": "TapStream",
       "dsl_name": "tee",
-      "description": "Copy the stream to a file while passing it through.",
+      "description": "Copy the stream to a file while passing it through. The copy is complete even if later stages stop early.",
       "params": [
         {"name": "tap_path", "type": "path", "required": true}
       ],
@@ -841,6 +844,7 @@
       "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
       "ok_exit_codes": [0],
       "argv": [
+        "-p",
         "--",
         "{{tap_path}}"
       ]

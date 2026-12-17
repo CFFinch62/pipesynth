@@ -228,7 +228,7 @@ file("in.txt")
 		if left, err := dsl.FindGaps("t.ps", src, reg); err != nil || len(left) != 0 {
 			t.Errorf("still a gap: %v %v", left, err)
 		}
-		g, _, err := dsl.Compile("t.ps", src, reg)
+		g, err := dsl.Compile("t.ps", src, reg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +263,7 @@ func TestScaffoldSurvivesEarlyClose(t *testing.T) {
 		if err := reg.AddTools(dir); err != nil {
 			t.Fatal(err)
 		}
-		g, _, err := dsl.Compile("t.ps", src, reg)
+		g, err := dsl.Compile("t.ps", src, reg)
 		if err != nil {
 			t.Fatal(err)
 		}

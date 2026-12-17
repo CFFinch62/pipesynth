@@ -27,7 +27,7 @@ func core(t testing.TB) *registry.Registry {
 
 func mustCompile(t *testing.T, src string) *dag.Graph {
 	t.Helper()
-	g, _, err := Compile("t.ps", src, core(t))
+	g, err := Compile("t.ps", src, core(t))
 	if err != nil {
 		t.Fatalf("%v\n%s", err, src)
 	}
@@ -50,9 +50,9 @@ func TestExamples(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g, warnings, err := Compile("../../examples/"+name+".ps", string(src), core(t))
-		if err != nil || len(warnings) > 0 {
-			t.Fatal(err, warnings)
+		g, err := Compile("../../examples/"+name+".ps", string(src), core(t))
+		if err != nil {
+			t.Fatal(err)
 		}
 		data, err := os.ReadFile("../../examples/" + name + ".json")
 		if err != nil {
@@ -179,7 +179,7 @@ func TestErrors(t *testing.T) {
 		{"stdin()\nfile(\"a\")", `2:1: only one pipeline can produce the output, and line 1 already does`},
 		{"stream a = nope()\na | sort()", `1:12: unknown function nope; list functions`},
 		// Arguments
-		{`stdin() | sort(column=1)`, `1:16: sort has no parameter column; it takes col, numeric, desc, unique`},
+		{`stdin() | sort(column=1)`, `1:16: sort has no parameter column; it takes col, numeric, desc, unique, buffer`},
 		{`stdin() | sort(1, col=2)`, `1:19: col is given twice`},
 		{`stdin() | sort(col=1, true)`, `1:23: put positional values before named ones`},
 		{`stdin() | count(1)`, `1:17: too many values for count; it takes none`},
@@ -201,11 +201,11 @@ func TestErrors(t *testing.T) {
 		{"stdin()\n  | extract(/x/)\n  | uniq()", `3:5: input extract must be sorted first`},
 		{`dir(".") | uniq()`, `1:12: input dir must be sorted first`},
 		// Options
-		{"@opt mode = \"fast\"\nstdin()", `1:13: option mode must be "fastest" or "smallest"`},
+		{"@opt mode = \"fast\"\nstdin()", `1:13: option mode must be "fastest" or "smallest" or "none"`},
 		{"@opt speed = 1\nstdin()", `1:6: unknown option speed`},
 		{"@opt locale = \"C\"\n@opt locale = \"C\"\nstdin()", `2:6: option locale is set twice`},
 	} {
-		_, _, err := Compile("t.ps", c.src, core(t))
+		_, err := Compile("t.ps", c.src, core(t))
 		if err == nil {
 			t.Errorf("%q compiled; want %s", c.src, c.want)
 			continue
@@ -221,10 +221,11 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-func TestModeWarns(t *testing.T) {
-	_, warnings, err := Compile("t.ps", "@opt mode = \"smallest\"\nstdin()", core(t))
-	if err != nil || len(warnings) != 1 || !strings.HasPrefix(warnings[0], "t.ps:1:6: ") {
-		t.Errorf("%v %q", err, warnings)
+func TestMode(t *testing.T) {
+	for src, want := range map[string]string{"stdin()": "fastest", "@opt mode = \"smallest\"\nstdin()": "smallest"} {
+		if got := mustCompile(t, src).Mode; got != want {
+			t.Errorf("%q: mode %q, want %q", src, got, want)
+		}
 	}
 }
 
@@ -250,7 +251,7 @@ func FuzzCompile(f *testing.F) {
 		if _, err := FindGaps("f.ps", src, reg); err != nil && err.Error() == "" {
 			t.Errorf("empty error for %q", src)
 		}
-		g, _, err := Compile("f.ps", src, reg)
+		g, err := Compile("f.ps", src, reg)
 		if err == nil {
 			emit.Bash(g)
 			return

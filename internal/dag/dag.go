@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"pipesynth/internal/registry"
@@ -18,8 +19,12 @@ type File struct {
 	Name   string     `json:"name"`
 	Root   string     `json:"root"`
 	Output string     `json:"output,omitempty"` // file to write; stdout if empty
+	Mode   string     `json:"mode,omitempty"`   // one of Modes; the first if empty
 	Nodes  []FileNode `json:"nodes"`
 }
+
+// Modes lists the optimization modes. "none" compiles a program as written.
+var Modes = []string{"fastest", "smallest", "none"}
 
 // FileNode is one operator as written in a pipeline file.
 type FileNode struct {
@@ -34,6 +39,7 @@ type Graph struct {
 	Name   string
 	Root   *Node
 	Output string  // file to write; stdout if empty
+	Mode   string  // one of Modes
 	Nodes  []*Node // topological order, inputs before consumers
 }
 
@@ -69,6 +75,15 @@ type Order struct {
 	Col     int
 	Numeric bool
 	Desc    bool
+	// Exact means the lines are just as sort would output them: ties are broken
+	// on the whole line and the last line has its newline.
+	Exact bool
+}
+
+// Same reports whether two orders use the same key and direction.
+func (o Order) Same(p Order) bool {
+	o.Exact, p.Exact = false, false
+	return o == p
 }
 
 func (o Order) String() string {
@@ -168,7 +183,15 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		return nil, errors.Join(errs...)
 	}
 
-	g := &Graph{Name: f.Name, Root: root, Output: output}
+	mode := f.Mode
+	if mode == "" {
+		mode = Modes[0]
+	}
+	if !slices.Contains(Modes, mode) {
+		return nil, fmt.Errorf("mode must be one of %s", strings.Join(Modes, ", "))
+	}
+
+	g := &Graph{Name: f.Name, Root: root, Output: output, Mode: mode}
 	const visiting, done = 1, 2
 	state := map[*Node]int{}
 	var visit func(n *Node, path []string) error
@@ -223,6 +246,34 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		g.Nodes = append(g.Nodes, n)
 	}
 	return g, errors.Join(errs...)
+}
+
+// File returns the graph in the form that Build accepts. Building it again gives
+// an equal graph.
+func (g *Graph) File() File {
+	f := File{Name: g.Name, Root: g.Root.ID, Output: g.Output, Mode: g.Mode}
+	for _, n := range g.Nodes {
+		fn := FileNode{ID: n.ID, Op: n.Manifest.Op, Params: map[string]any{}}
+		for _, in := range n.Inputs {
+			fn.Inputs = append(fn.Inputs, in.ID)
+		}
+		for name, v := range n.Params { // back to the types encoding/json uses
+			switch v := v.(type) {
+			case int:
+				fn.Params[name] = float64(v)
+			case []string:
+				words := make([]any, len(v))
+				for i, w := range v {
+					words[i] = w
+				}
+				fn.Params[name] = words
+			default:
+				fn.Params[name] = v
+			}
+		}
+		f.Nodes = append(f.Nodes, fn)
+	}
+	return f
 }
 
 // adapter inserts conversions between NUL-separated and line streams.
@@ -330,11 +381,11 @@ func (n *Node) checkStreams() error {
 	case "preserve":
 		n.Out.Order = n.Inputs[0].Out.Order
 	case "line":
-		n.Out.Order = Order{Known: true}
+		n.Out.Order = Order{Known: true, Exact: true}
 	case "first_column":
 		n.Out.Order = Order{Known: true, Col: 1}
 	case "sort_params":
-		n.Out.Order = Order{Known: true, Col: col, Numeric: n.Params["numeric"] == true, Desc: n.Params["desc"] == true}
+		n.Out.Order = Order{Known: true, Col: col, Numeric: n.Params["numeric"] == true, Desc: n.Params["desc"] == true, Exact: true}
 	case "asserted":
 		sortedCol, _ := n.Params["sorted_col"].(int)
 		n.Out.Order = Order{Known: n.Params["sorted"] == true, Col: sortedCol}
@@ -363,7 +414,7 @@ func (n *Node) checkOrder(spec string, in *Node) error {
 	default:
 		want = Order{Known: true, Col: n.Params[strings.TrimPrefix(spec, "param:")].(int)}
 	}
-	if got != want {
+	if !got.Same(want) {
 		return fmt.Errorf("input %s must be %s, but is %s", in.ID, want, got)
 	}
 	return nil

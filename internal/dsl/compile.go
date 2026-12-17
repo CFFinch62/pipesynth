@@ -47,17 +47,17 @@ func (l *errorList) err() error {
 
 // Compile parses and validates a program. file is used in messages and to name
 // the pipeline. Every error in the result is an *Error.
-func Compile(file, src string, reg *registry.Registry) (g *dag.Graph, warnings []string, err error) {
+func Compile(file, src string, reg *registry.Registry) (*dag.Graph, error) {
 	errs := &errorList{file: file}
 	prog := parse(src, errs)
 	if len(errs.errs) > 0 { // later checks would only repeat what is wrong
-		return nil, nil, errs.err()
+		return nil, errs.err()
 	}
-	g, l := lower(prog, errs, reg)
+	g, _ := lower(prog, errs, reg)
 	if g == nil {
-		return nil, nil, errs.err()
+		return nil, errs.err()
 	}
-	return g, l.warnings, nil
+	return g, nil
 }
 
 // lower translates and validates a program, returning a nil graph on errors.
@@ -95,7 +95,6 @@ type lowerer struct {
 	pos      map[string]Pos          // by node id; also the set of ids in use
 	declared map[string]*declaration // every stream in the program
 	streams  map[string]*stream      // those defined so far
-	warnings []string
 }
 
 type declaration struct {
@@ -108,7 +107,6 @@ type stream struct {
 }
 
 func (l *lowerer) program(prog *program) dag.File {
-	l.options(prog.opts)
 	// The last node of a stream is named after it, so generated ids must not
 	// take a name that is defined further down.
 	for _, pl := range prog.pipelines {
@@ -118,7 +116,7 @@ func (l *lowerer) program(prog *program) dag.File {
 		}
 	}
 
-	var f dag.File
+	f := dag.File{Mode: l.options(prog.opts)}
 	var output *pipeline
 	for _, pl := range prog.pipelines {
 		if pl.stream == "" {
@@ -153,8 +151,9 @@ func (l *lowerer) program(prog *program) dag.File {
 	return f
 }
 
-func (l *lowerer) options(opts []option) {
-	allowed := map[string][]string{"mode": {"fastest", "smallest"}, "locale": {"C"}}
+// options checks the @opt directives and returns the mode, if one is set.
+func (l *lowerer) options(opts []option) (mode string) {
+	allowed := map[string][]string{"mode": dag.Modes, "locale": {"C"}}
 	seen := map[string]bool{}
 	for _, o := range opts {
 		values := allowed[o.name]
@@ -170,10 +169,11 @@ func (l *lowerer) options(opts []option) {
 		case !ok:
 			l.add(o.value.pos, `option %s must be "%s"`, o.name, strings.Join(values, `" or "`))
 		case o.name == "mode":
-			l.warnings = append(l.warnings, fmt.Sprintf("%s:%s: @opt mode has no effect yet, because the optimizer is not built", l.file, o.pos))
+			mode = o.value.data.(string)
 		}
 		seen[o.name] = true
 	}
+	return mode
 }
 
 // pipeline adds a pipeline's nodes and returns the id of the last one, or ""

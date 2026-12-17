@@ -1,0 +1,6 @@
+# Already written the fast way: the optimizer can only tune the sort.
+file("tx.tsv")
+  | match(/0/)
+  | cut("1,2")
+  | sort(col=2)
+  | emit(stdout)

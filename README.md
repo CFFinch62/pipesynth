@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 and 2 are done.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done.
 
 ## Use
 
@@ -32,6 +32,18 @@ File names travel as NUL-terminated records, and the compiler converts them to l
 
 A script exits non-zero if any stage fails, but it may have printed partial output by then, so check the exit status.
 
+## Optimization
+
+The compiler moves filters ahead of sorts, drops sorts that make no difference and gives the rest more memory. The output stays byte-identical.
+
+```sh
+./pipesynth build -explain program.ps     # show what changed
+./pipesynth build -mode none program.ps   # compile exactly as written
+./pipesynth bench program.ps              # compare both on your data, in the current directory
+```
+
+The default mode, `fastest`, lets each sort that reads a pipe use up to 256 MB of memory. Use `-mode smallest`, or `@opt mode = "smallest"` in the program, where memory is tight.
+
 ## Add a missing tool
 
 If a program calls a function that does not exist, `gaps` starts it for you:
@@ -52,8 +64,10 @@ Each directory holds starter code, a specification (`gap_spec.json`) and the man
 | `internal/dsl` | Language lexer, parser and translation to graphs |
 | `internal/dag` | Graph validation, and delimiter and sort-order tracking |
 | `internal/gap` | Specifications and starter code for missing tools |
+| `internal/opt` | Optimizer |
 | `internal/emit` | Bash script generation |
 | `internal/shell` | Shell quoting |
+| `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
 | `prototype` | The original Python prototype, kept for reference |
 
 ## Test
@@ -61,6 +75,7 @@ Each directory holds starter code, a specification (`gap_spec.json`) and the man
 ```sh
 go test ./...
 go test ./internal/emit ./internal/dsl -update          # accept intended changes to the generated scripts
+go test ./internal/opt -programs 6000                    # compare more random programs before and after optimization
 go test ./internal/dsl -fuzz FuzzCompile -fuzztime 60s   # look for parser crashes
 ```
 

@@ -20,7 +20,7 @@ mkfifo "$tmp/novel" "$tmp/today" "$tmp/baseline"
 { comm --check-order -23 "$tmp/today" "$tmp/baseline"; } > "$tmp/novel" & p1=$!
 { allow 1 grep -aoE -e 'ERR_[0-9]+' < today.log | sort -u; } > "$tmp/today" & p2=$!
 { allow 1 grep -aoE -e 'ERR_[0-9]+' < baseline.log | sort -u; } > "$tmp/baseline" & p3=$!
-allow 1 grep -aoE -e 'ERR_[0-9]+' < today.log | allow 1 grep -aF -x -f "$tmp/novel" | sort | awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | sort -n -r -t $'\t' -k 2,2
+allow 1,141 grep -aoE -e 'ERR_[0-9]+' < today.log | allow 1 grep -aF -x -f "$tmp/novel" | sort | awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | sort -n -r -t $'\t' -k 2,2
 wait "$p1"
 wait "$p2"
 wait "$p3"

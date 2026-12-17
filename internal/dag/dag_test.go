@@ -2,6 +2,7 @@ package dag
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -47,6 +48,35 @@ func TestBuildErrors(t *testing.T) {
 		_, err := build(t, c.nodes)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// The optimizer takes graphs apart and rebuilds them, so nothing may be lost.
+func TestFileRoundTrip(t *testing.T) {
+	reg, err := registry.Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := Parse([]byte(`{"name":"t","root":"r","output":"-o","mode":"smallest","nodes":[
+		{"id":"d","op":"WalkDirectory","params":{"root":"-x"}},
+		{"id":"p","op":"ParallelMap","inputs":["d"],"params":{"command":["a","-b"],"workers":3}},
+		{"id":"s","op":"Sort","inputs":["p"],"params":{"col":2,"desc":true}},
+		{"id":"z","op":"ZipStreams","inputs":["s","d"]},
+		{"id":"r","op":"HashFiles","inputs":["z"]}]}`), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Build(g.File(), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.File(), again.File()) || len(g.Nodes) != 7 || again.Output != "./-o" || again.Mode != "smallest" {
+		t.Errorf("graph changed\n%+v\n%+v", g.File(), again.File())
+	}
+	for i, n := range g.Nodes {
+		if m := again.Nodes[i]; n.Out != m.Out || n.Consumers != m.Consumers || !reflect.DeepEqual(n.Params, m.Params) {
+			t.Errorf("node %s changed: %+v %+v", n.ID, n, m)
 		}
 	}
 }

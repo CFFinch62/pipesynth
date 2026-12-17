@@ -69,7 +69,7 @@
       }
     },
     "ok_exit_codes": { "type": "array", "items": { "type": "integer" }, "contains": { "const": 0 }, "description": "Exit codes that mean success, e.g. [0, 1] for grep" },
-    "closes_early": { "type": "boolean", "description": "The tool may stop reading before end of input, so upstream SIGPIPE is expected" },
+    "closes_early": { "type": "boolean", "description": "The tool may stop reading standard input before its end, so upstream SIGPIPE is expected" },
     "stderr_is_failure": { "type": "boolean", "description": "The tool reports errors only on stderr, so any stderr output is a failure" },
     "argv": {
       "type": "array",
@@ -96,6 +96,9 @@
     "delimiter": { "enum": ["newline", "tab", "null", "raw_bytes"] },
     "input_mode": { "enum": ["stdin", "stream_arg"] },
     "param_type": { "enum": ["string", "regex", "awk", "char", "path", "int", "number", "column", "bool", "columns", "column_list", "enum", "command", "workers"] },
-    "output_order": { "enum": ["none", "preserve", "line", "first_column", "sort_params", "asserted"] }
+    "output_order": {
+      "enum": ["none", "preserve", "line", "first_column", "sort_params", "asserted"],
+      "description": "none: unknown. preserve: the output is some or all of the first input's lines, unchanged and in order; the optimizer relies on this. line: sorted by whole line. first_column: sorted by column 1. sort_params: given by the col, numeric and desc parameters. asserted: given by the sorted and sorted_col parameters."
+    }
   }
 }

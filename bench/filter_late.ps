@@ -1,0 +1,5 @@
+# Written in a natural order, but the filter belongs before the sort.
+file("tx.tsv")
+  | sort(col=2)
+  | match(/refused/)
+  | emit(stdout)

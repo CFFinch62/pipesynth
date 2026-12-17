@@ -266,6 +266,20 @@ func TestEarlyClose(t *testing.T) {
 		{"id":"r","op":"TakeFirst","inputs":["m"],"params":{"count":1}}`), big, nil)
 }
 
+// With an empty set, grep exits without reading its input.
+func TestEmptySetIsNotAFailure(t *testing.T) {
+	script := compileNodes(t, in+`{"id":"m","op":"CharMap","inputs":["in"],"params":{"set1":"a","set2":"b"}},
+		{"id":"f","op":"SourceFile","params":{"path":"empty"}},{"id":"r","op":"FilterBySet","inputs":["m","f"]}`)
+	wantOK(t, script, strings.Repeat("a\n", 500_000), files{"empty": ""}, "")
+}
+
+// A copy made by tee must be complete even if the reader stops early.
+func TestTeeIsCompleteAfterEarlyClose(t *testing.T) {
+	script := compileNodes(t, in+`{"id":"c","op":"TapStream","inputs":["in"],"params":{"tap_path":"copy"}},
+		{"id":"r","op":"TakeFirst","inputs":["c"],"params":{"count":1}}`)
+	wantOK(t, script+"wc -l < copy\n", strings.Repeat("a\n", 500_000), nil, "a\n500000\n")
+}
+
 func TestSharedAndBackgroundStdin(t *testing.T) {
 	// Stdin feeds a background job, which bash would otherwise give /dev/null.
 	wantOK(t, compileNodes(t, in+`{"id":"s","op":"Sort","inputs":["in"]},

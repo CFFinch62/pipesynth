@@ -167,7 +167,7 @@ Rules beyond the grammar:
 * **Arguments:** positional values fill parameters in the order `pipesynth ops` lists them and come before named ones. Regex parameters take only `/.../`; the `i` flag sets `ignore_case`.
 * **Output:** exactly one pipeline is not a `stream` definition, and it produces the output. Without `emit` it writes to stdout. `emit("file")` writes the file only after every stage has succeeded, so the file may also be an input.
 * **Reserved words:** `stream`, `emit`, `stdout`, `true` and `false`.
-* **Options:** `@opt mode` (`"fastest"` or `"smallest"`) is accepted with a warning until the Phase 3 optimizer exists. `@opt locale` can only be `"C"`.
+* **Options:** `@opt mode` is `"fastest"` (the default), `"smallest"` or `"none"`; see Section 6.2. `@opt locale` can only be `"C"`.
 
 ### 5.3 Reference DSL Example & Compiled Target
 `match` keeps whole lines and `extract` outputs only the matched text.
@@ -210,19 +210,34 @@ Extra inputs use named pipes and `wait` instead of `<(...)`, because bash discar
 
 ---
 
-## 6. Cost-Based Optimizer Rules
-The Compiler MUST implement four deterministic optimization passes over the DAG before code emission:
+## 6. Optimizer Rules
+The optimizer ([internal/opt](internal/opt/opt.go)) rewrites the DAG before code emission. Every rule must keep the output byte-identical, including the order of ties, and the rewritten graph is validated from scratch after each step.
 
-1. **Pass 1: Predicate Pushdown**
-   * *Rule:* Move `Filter` nodes (`grep`, `awk` conditionals) as close to `Source` nodes as possible, ahead of `Sort`, `Join`, and `Group` nodes, provided the filter predicate only references fields available at that earlier stage.
-   * *Impact:* Shrinks byte volume before $O(N \log N)$ sorts and reduces kernel pipe copy overhead.
-2. **Pass 2: Sort & Deduplication Elision**
-   * *Rule:* Track `is_sorted(key, order)` and `is_unique(key)` properties on every DAG edge. If a downstream `join` or `comm` requires `is_sorted(col=1, asc)` and the upstream edge already satisfies it, elide the redundant `sort` node. Fuse `sort | uniq` into `sort -u` when counts (`-c`) are not requested.
-3. **Pass 3: Operator Fusion (Mode-Dependent)**
-   * *Rule (when `@opt mode = "fastest"`):* Fuse adjacent `Filter` (`grep`) + `Project` (`cut`) + `Transform` (`sed`) chains into a single `awk` invocation when doing so eliminates $\ge 2$ process spawns on large streams.
-   * *Rule (when `@opt mode = "smallest"`):* Prefer pure single-purpose coreutils (`grep`, `cut`, `tr`) to keep script syntax minimal and transparent.
-4. **Pass 4: Locale & Parallel Fan-Out Injection**
-   * *Rule:* Prepend `export LC_ALL=C` whenever ASCII/byte semantics suffice. Automatically wrap `stateless_row = true` heavy filters in `xargs -0 -P $(nproc)` when processing multi-file directory streams (`dir(...)`).
+Most rules rest on one fact: `sort` breaks ties on the whole line, so its output depends on which lines it reads and not on their order. `sort -u` on a column or by number is the exception, because it keeps whichever line came first. Rules leave those sorts alone.
+
+### 6.1 Rules
+1. **Filter before sorting:** `match`, `filter_by_set` and `select` without `fields` move ahead of `sort`. A `select` predicate must depend only on the current line, so `NR`, variables and assignments prevent the move.
+2. **Unseen order:** a sort is dropped if a later stage sorts again or ignores order (`count`, the set of `filter_by_set`), with only line-by-line stages in between.
+3. **Already sorted:** a sort is dropped if its input is already in exactly that order, or becomes `uniq` if it also removes duplicates. The output of `join` does not qualify, because ties in it are unsorted. Neither does a file declared `sorted=true`, because it may lack a final newline.
+4. **Duplicates:** `sort | uniq` becomes `sort -u`.
+5. **Conversions:** `to_lines` and `to_nul` cancel out.
+6. **Sort buffer (mode `fastest` only):** a sort that reads a pipe gets `-S 256M`. Without it, `sort` starts with a small buffer because it cannot see the input size.
+
+### 6.2 Modes
+`@opt mode` or `build -mode` selects `fastest` (the default, all rules), `smallest` (rules 1 to 5) or `none`. `build -explain` lists the changes made to a program.
+
+### 6.3 Rejected Passes
+The original plan had two more passes. Both were measured and left out:
+
+* **Operator fusion (`grep` + `cut` + `sed` into one `awk`):** 4 to 10 times slower on a 99 MB file, with more CPU time as well. `awk` is slower than the dedicated tools, and pipe stages already run in parallel.
+* **Parallel filters (`xargs -P` around `grep`):** corrupts output. Processes sharing a pipe cut into each other's lines, which broke 95,900 of 15 million lines. With `--line-buffered` the output is intact, but about 10 times slower than the serial pipeline. Hashing stays parallel, because `sha256sum` writes whole lines.
+
+Moving filters ahead of `join` is not implemented. It needs predicates that name their columns, which `match` does not have and awk predicates would have to be parsed for.
+
+### 6.4 Verification
+* `go test ./internal/opt` compares random programs with their optimized form on awkward data. `-programs N` sets how many.
+* `pipesynth bench program.ps` compares time, memory and script size on real data, and fails if the outputs differ.
+* `bench/run.sh` does so for a set of programs on over 100 MB of generated data.
 
 ---
 
@@ -295,9 +310,9 @@ Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compil
   * (Done) Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json`, a manifest, and C99/Python `stdin -> stdout` starter code (Section 4.5).
 * **Acceptance Criteria:** Parsing invalid delimiter chains either auto-inserts a converter or emits a clear line-numbered compile error; unknown operators produce valid, compilable micro-tool templates.
 
-### Phase 3: Cost-Based Optimizer Passes
+### Phase 3: Optimizer Passes (complete)
 * **Deliverables:**
-  * Implement Predicate Pushdown, Sort/Uniq Elision, Operator Fusion (`grep+cut+sed -> awk`), and `xargs -P` parallelization passes.
+  * Implement predicate pushdown, sort and duplicate elision, and sort buffer tuning. Operator fusion and `xargs -P` parallelization were measured and rejected (Section 6.3).
   * Add benchmark harness comparing unoptimized vs. optimized pipeline execution time, memory RSS, and emitted script byte size.
 * **Acceptance Criteria:** Optimized pipelines demonstrate measurable reduction in execution time or process count on 100MB+ test datasets while producing byte-identical output.
 

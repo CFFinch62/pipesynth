@@ -1,0 +1,8 @@
+# Counts distinct users, with a sort that is not needed.
+file("tx.tsv")
+  | sort(col=1)
+  | cut("1")
+  | sort()
+  | uniq()
+  | count()
+  | emit(stdout)

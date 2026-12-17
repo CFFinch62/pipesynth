@@ -1,0 +1,5 @@
+file("tx.tsv")
+  | sort()
+  | sort(col=2, numeric=true, desc=true)
+  | take(1000)
+  | emit(stdout)

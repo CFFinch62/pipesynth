@@ -13,17 +13,20 @@ import (
 	"pipesynth/internal/dsl"
 	"pipesynth/internal/emit"
 	"pipesynth/internal/gap"
+	"pipesynth/internal/opt"
 	"pipesynth/internal/registry"
 	"pipesynth/internal/shell"
 )
 
 const usage = `usage:
-  pipesynth build [-o script.sh] [-tools dir] pipeline.ps    compile a pipeline
-  pipesynth gaps [-lang c|python] [-tools dir] pipeline.ps   start the tools a pipeline lacks
-  pipesynth ops [-tools dir]                                 list the available functions
+  pipesynth build [-o script.sh] [options] pipeline.ps   compile a pipeline
+  pipesynth bench [options] pipeline.ps                  compare it with its unoptimized form
+  pipesynth gaps [options] pipeline.ps                   start the tools a pipeline lacks
+  pipesynth ops [-tools dir]                             list the available functions
 
-build also accepts a pipeline graph in a file ending in .json. -tools names a
-directory of custom tools; gaps writes new ones there (default "tools").
+build and bench also accept a pipeline graph in a file ending in .json. -tools
+names a directory of custom tools; gaps writes new ones there (default "tools").
+"pipesynth build -h" and so on list the options.
 `
 
 func main() {
@@ -45,6 +48,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "build":
 		return build(reg, args[1:])
+	case "bench":
+		return bench(reg, args[1:])
 	case "gaps":
 		return gaps(reg, args[1:])
 	case "ops":
@@ -94,7 +99,7 @@ func gaps(reg *registry.Registry, args []string) error {
 		return fmt.Errorf("gaps takes one pipeline file; put options before it\n%s", usage)
 	}
 	path := fs.Arg(0)
-	if strings.HasSuffix(path, ".json") {
+	if isJSON(path) {
 		return errors.New("gaps reads pipeline programs, not JSON graphs")
 	}
 	if err := reg.AddTools(*tools); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -144,30 +149,27 @@ func gaps(reg *registry.Registry, args []string) error {
 func build(reg *registry.Registry, args []string) error {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
 	out := fs.String("o", "", "write the script to this file instead of stdout")
+	mode := fs.String("mode", "", "fastest, smallest or none, overriding the program")
+	explain := fs.Bool("explain", false, "print each optimization to stderr")
 	tools := fs.String("tools", "", "directory of custom tools")
 	fs.Parse(args)
-	if err := addTools(reg, *tools); err != nil {
-		return err
-	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("build takes one pipeline file; put options before it\n%s", usage)
 	}
-	data, err := os.ReadFile(fs.Arg(0))
+	if err := addTools(reg, *tools); err != nil {
+		return err
+	}
+	g, err := load(reg, fs.Arg(0), *mode)
 	if err != nil {
 		return err
 	}
-	var g *dag.Graph
-	if strings.HasSuffix(fs.Arg(0), ".json") {
-		if g, err = dag.Parse(data, reg); err != nil {
-			return fmt.Errorf("%s:\n%w", fs.Arg(0), err)
-		}
-	} else {
-		var warnings []string
-		if g, warnings, err = dsl.Compile(fs.Arg(0), string(data), reg); err != nil {
-			return fmt.Errorf("compile failed\n%w", err)
-		}
-		for _, w := range warnings {
-			fmt.Fprintln(os.Stderr, "warning:", w)
+	g, notes, err := opt.Optimize(g, reg)
+	if err != nil {
+		return err
+	}
+	if *explain {
+		for _, n := range notes {
+			fmt.Fprintln(os.Stderr, n)
 		}
 	}
 	script := emit.Bash(g)
@@ -179,4 +181,19 @@ func build(reg *registry.Registry, args []string) error {
 		return err
 	}
 	return os.Chmod(*out, 0o755) // WriteFile keeps the mode of an existing file
+}
+
+func parse(reg *registry.Registry, path string, data []byte) (*dag.Graph, error) {
+	if isJSON(path) {
+		g, err := dag.Parse(data, reg)
+		if err != nil {
+			return nil, fmt.Errorf("%s:\n%w", path, err)
+		}
+		return g, nil
+	}
+	g, err := dsl.Compile(path, string(data), reg)
+	if err != nil {
+		return nil, fmt.Errorf("compile failed\n%w", err)
+	}
+	return g, nil
 }
