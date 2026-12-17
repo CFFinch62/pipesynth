@@ -115,30 +115,25 @@ When the DAG Planner produces a node whose `algebraic_op` and `io_contract` cann
 
 ### 5.2 Formal EBNF Grammar
 
-Lexical rules: `#` starts a comment that runs to the end of the line. A line whose first token is `|` continues the previous statement, and newlines inside parentheses are ignored. `\` escapes the next character in strings (`\"`, `\\`, `\n`, `\t`), and `\/` is a slash inside a regex. Stage names are the `dsl_name` values in the manifests.
+Lexical rules: `#` starts a comment that runs to the end of the line. A statement continues across a line break before or after `|`, and newlines inside parentheses and brackets are ignored. `\` escapes the next character in strings (`\"`, `\\`, `\n`, `\t`), and `\/` is a slash inside a regex. Stage names are the `dsl_name` values in the manifests.
 
 ```ebnf
 program        = { [ statement ] NEWLINE } ;
 statement      = assignment | pipeline_expr | directive ;
 directive      = "@opt" IDENT "=" literal ;
 assignment     = "stream" IDENT "=" pipeline_expr ;
-pipeline_expr  = source_expr { "|" stage_expr } [ "|" sink_expr ] ;
+pipeline_expr  = ( call | IDENT ) { "|" call } [ "|" sink_expr ] ;
 
-source_expr    = "file" "(" STRING [ "," named_args ] ")"
-               | "dir" "(" STRING [ "," named_args ] ")"
-               | "stdin" "(" [ named_args ] ")"
-               | "exec" "(" STRING ")"
-               | IDENT ;
+call           = IDENT "(" [ arg_list ] ")" ;
+sink_expr      = "emit" "(" ( "stdout" | STRING ) ")" ;
 
-stage_expr     = IDENT "(" [ arg_list ] ")" ;
-sink_expr      = "emit" "(" ( "stdout" | STRING ) [ "," named_args ] ")" ;
-
-arg_list       = arg { "," arg } ;
+arg_list       = arg { "," arg } [ "," ] ;
 arg            = named_arg | positional_arg ;
 named_arg      = IDENT "=" literal ;
 positional_arg = literal | IDENT ;
 
-literal        = STRING | REGEX | NUMBER | BOOLEAN ;
+literal        = STRING | REGEX | NUMBER | BOOLEAN | LIST ;
+LIST           = "[" [ STRING { "," STRING } [ "," ] ] "]" ;
 IDENT          = [a-zA-Z_][a-zA-Z0-9_]* ;
 STRING         = '"' { ESCAPE | ANY_CHAR_EXCEPT_QUOTE_OR_BACKSLASH } '"' ;
 REGEX          = '/' { ESCAPE | ANY_CHAR_EXCEPT_SLASH_OR_BACKSLASH } '/' [ 'i' ] ;
@@ -146,6 +141,14 @@ ESCAPE         = '\' ANY_CHAR ;
 NUMBER         = [0-9]+ ( '.' [0-9]+ )? ;
 BOOLEAN        = "true" | "false" ;
 ```
+
+Rules beyond the grammar:
+
+* **Streams:** must be defined before use, defined once, and used at least once. A bare name in an argument list is a stream. Piping into a function supplies its first stream, so `a | join(b)` equals `join(a, b)`.
+* **Arguments:** positional values fill parameters in the order `pipesynth ops` lists them and come before named ones. Regex parameters take only `/.../`; the `i` flag sets `ignore_case`.
+* **Output:** exactly one pipeline is not a `stream` definition, and it produces the output. Without `emit` it writes to stdout. `emit("file")` writes the file only after every stage has succeeded, so the file may also be an input.
+* **Reserved words:** `stream`, `emit`, `stdout`, `true` and `false`.
+* **Options:** `@opt mode` (`"fastest"` or `"smallest"`) is accepted with a warning until the Phase 3 optimizer exists. `@opt locale` can only be `"C"`.
 
 ### 5.3 Reference DSL Example & Compiled Target
 `match` keeps whole lines and `extract` outputs only the matched text.
@@ -268,7 +271,7 @@ Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compil
 
 ### Phase 2: DSL Parser & Gap Analyzer
 * **Deliverables:**
-  * Implement lexer and recursive-descent parser for the PipeSynth DSL (Section 5.2).
+  * (Done) Implement lexer and recursive-descent parser for the PipeSynth DSL (Section 5.2), with positioned errors for syntax, arguments, delimiters and sort order.
   * Implement type/delimiter inference across DAG edges (automatically inserting `tr` or `awk` delimiter adapters when adjacent tools disagree on field separators).
   * Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json` + C99/Python `stdin -> stdout` boilerplate templates.
 * **Acceptance Criteria:** Parsing invalid delimiter chains either auto-inserts a converter or emits a clear line-numbered compile error; unknown operators produce valid, compilable micro-tool templates.

@@ -31,7 +31,15 @@ func Bash(g *dag.Graph) Script {
 			e.statement(n, ` > `+tmpPath(n))
 		}
 	}
-	e.statement(g.Root, "")
+	if g.Output == "" {
+		e.statement(g.Root, "")
+	} else {
+		// Write the file only once everything has succeeded. This also makes it
+		// safe for the output to be one of the inputs.
+		e.statement(g.Root, " > "+tmpPath(g.Root))
+		fmt.Fprintf(&e.body, "cat %s > %s\n", tmpPath(g.Root), shell.Quote(g.Output))
+		e.deps["cat"] = true
+	}
 
 	var b strings.Builder
 	deps := e.dependencies()

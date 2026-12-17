@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles a graph of stream operators into a standalone bash script built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phase 1 is done.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phase 1 and the Phase 2 language are done.
 
 ## Use
 
@@ -8,14 +8,25 @@ Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux.
 
 ```sh
 go build -o pipesynth ./cmd/pipesynth
-./pipesynth ops                                             # list operators and parameters
-./pipesynth build -o novel.sh examples/novel_errors.json    # compile
-./novel.sh                                                  # reads today.log and baseline.log here
+./pipesynth ops                                           # list functions and parameters
+./pipesynth build -o novel.sh examples/novel_errors.ps    # compile
+./novel.sh                                                # reads today.log and baseline.log here
 ```
 
-A pipeline file lists nodes, each with an operator, its inputs in order, and parameters. `root` names the node whose output goes to stdout. See [examples/](examples/).
+A program names streams and ends with one pipeline that produces the output:
 
-The compiler rejects unknown or badly typed parameters, cycles, unused nodes, mixed NUL and newline streams, and inputs that are not sorted the way a tool needs. If a file is already sorted, set `"sorted": true` on its source (plus `sorted_col` if it is sorted by a column).
+```text
+stream users = file("users.tsv") | sort(col=1)
+stream tx    = file("tx.tsv")    | sort(col=1)
+
+join(users, tx)
+  | group_sum(key_cols="1,2", val_col=3, decimals=2)
+  | emit("report.tsv")        # or emit(stdout)
+```
+
+Regexes are written `/like this/`, and everything after `#` is a comment. Section 5.2 of the plan has the full rules. Tools that generate pipelines can write them as JSON graphs instead; [examples/](examples/) has each program in both forms.
+
+The compiler rejects unknown or badly typed parameters, unused streams, mixed NUL and newline streams, and inputs that are not sorted the way a tool needs. If a file is already sorted, say so with `file("x", sorted=true)`, adding `sorted_col` if it is sorted by a column.
 
 A script exits non-zero if any stage fails, but it may have printed partial output by then, so check the exit status.
 
@@ -24,7 +35,8 @@ A script exits non-zero if any stage fails, but it may have printed partial outp
 | Path | Purpose |
 |---|---|
 | `internal/registry` | Tool manifests, their schema, parameter checking and argument rendering |
-| `internal/dag` | Pipeline parsing, validation, and delimiter and sort-order tracking |
+| `internal/dsl` | Language lexer, parser and translation to graphs |
+| `internal/dag` | Graph validation, and delimiter and sort-order tracking |
 | `internal/emit` | Bash script generation |
 | `internal/shell` | Shell quoting |
 | `prototype` | The original Python prototype, kept for reference |
@@ -33,7 +45,8 @@ A script exits non-zero if any stage fails, but it may have printed partial outp
 
 ```sh
 go test ./...
-go test ./internal/emit -update    # accept intended changes to the generated scripts
+go test ./internal/emit ./internal/dsl -update          # accept intended changes to the generated scripts
+go test ./internal/dsl -fuzz FuzzCompile -fuzztime 60s   # look for parser crashes
 ```
 
 Every operator in the manifests must have a test that runs it.

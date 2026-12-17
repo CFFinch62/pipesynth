@@ -112,7 +112,7 @@ var (
 )
 
 // Registry indexes manifests by operator name.
-type Registry struct{ byOp map[string]*Manifest }
+type Registry struct{ byOp, byDSL map[string]*Manifest }
 
 // Core returns the built-in registry.
 func Core() (*Registry, error) { return Load(coreManifests) }
@@ -126,17 +126,17 @@ func Load(data []byte) (*Registry, error) {
 	if err := decodeStrict(data, &file); err != nil {
 		return nil, fmt.Errorf("manifests: %w", err)
 	}
-	r := &Registry{byOp: map[string]*Manifest{}}
-	ids, dsl := map[string]bool{}, map[string]bool{}
+	r := &Registry{byOp: map[string]*Manifest{}, byDSL: map[string]*Manifest{}}
+	ids := map[string]bool{}
 	var errs []error
 	for _, m := range file.Manifests {
 		if err := m.check(); err != nil {
 			errs = append(errs, fmt.Errorf("manifest %q: %w", m.ID, err))
 		}
-		if ids[m.ID] || dsl[m.DSLName] || r.byOp[m.Op] != nil {
+		if ids[m.ID] || r.byDSL[m.DSLName] != nil || r.byOp[m.Op] != nil {
 			errs = append(errs, fmt.Errorf("manifest %q: duplicate id, dsl_name or algebraic_op", m.ID))
 		}
-		ids[m.ID], dsl[m.DSLName], r.byOp[m.Op] = true, true, m
+		ids[m.ID], r.byDSL[m.DSLName], r.byOp[m.Op] = true, m, m
 	}
 	return r, errors.Join(errs...)
 }
@@ -144,13 +144,16 @@ func Load(data []byte) (*Registry, error) {
 // Lookup returns the manifest for an operator, or nil.
 func (r *Registry) Lookup(op string) *Manifest { return r.byOp[op] }
 
-// All returns every manifest sorted by operator name.
+// LookupDSL returns the manifest for a DSL function name, or nil.
+func (r *Registry) LookupDSL(name string) *Manifest { return r.byDSL[name] }
+
+// All returns every manifest sorted by DSL name.
 func (r *Registry) All() []*Manifest {
 	all := make([]*Manifest, 0, len(r.byOp))
 	for _, m := range r.byOp {
 		all = append(all, m)
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].Op < all[j].Op })
+	sort.Slice(all, func(i, j int) bool { return all[i].DSLName < all[j].DSLName })
 	return all
 }
 

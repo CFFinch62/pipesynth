@@ -15,9 +15,10 @@ import (
 
 // File is the JSON form of a pipeline.
 type File struct {
-	Name  string     `json:"name"`
-	Root  string     `json:"root"`
-	Nodes []FileNode `json:"nodes"`
+	Name   string     `json:"name"`
+	Root   string     `json:"root"`
+	Output string     `json:"output,omitempty"` // file to write; stdout if empty
+	Nodes  []FileNode `json:"nodes"`
 }
 
 // FileNode is one operator as written in a pipeline file.
@@ -30,10 +31,20 @@ type FileNode struct {
 
 // Graph is a validated pipeline.
 type Graph struct {
-	Name  string
-	Root  *Node
-	Nodes []*Node // topological order, inputs before consumers
+	Name   string
+	Root   *Node
+	Output string  // file to write; stdout if empty
+	Nodes  []*Node // topological order, inputs before consumers
 }
+
+// NodeError is a problem with one node.
+type NodeError struct {
+	ID  string
+	Err error
+}
+
+func (e *NodeError) Error() string { return "node " + e.ID + ": " + e.Err.Error() }
+func (e *NodeError) Unwrap() error { return e.Err }
 
 // Node is a validated operator with parsed parameters, including defaults.
 type Node struct {
@@ -93,10 +104,14 @@ func Parse(data []byte, reg *registry.Registry) (*Graph, error) {
 	return Build(f, reg)
 }
 
-// Build validates a pipeline. It reports every problem it finds, not just the first.
+// Build validates a pipeline. It reports every problem it finds, not just the
+// first. Problems with one node are *NodeError values in the joined error.
 func Build(f File, reg *registry.Registry) (*Graph, error) {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	failNode := func(id, format string, a ...any) {
+		errs = append(errs, &NodeError{id, fmt.Errorf(format, a...)})
+	}
 
 	if !validName.MatchString(f.Name) {
 		fail("pipeline name %q must use only letters, digits, '_', '.' and '-'", f.Name)
@@ -107,29 +122,29 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 			fail("node id %q must use only letters, digits, '_', '.' and '-'", fn.ID)
 		}
 		if nodes[fn.ID] != nil {
-			fail("node %s: duplicate id", fn.ID)
+			failNode(fn.ID, "duplicate id")
 			continue
 		}
 		n := &Node{ID: fn.ID, Manifest: reg.Lookup(fn.Op)}
 		nodes[fn.ID] = n
 		if n.Manifest == nil {
-			fail("node %s: unknown operator %q", fn.ID, fn.Op)
+			failNode(fn.ID, "unknown operator %q", fn.Op)
 			continue
 		}
 		params, err := parseParams(n.Manifest, fn.Params)
 		if err != nil {
-			fail("node %s: %w", fn.ID, err)
+			failNode(fn.ID, "%w", err)
 		}
 		n.Params = params
 		if want := len(n.Manifest.IO.Inputs); len(fn.Inputs) != want {
-			fail("node %s: %s takes %d input(s), got %d", fn.ID, fn.Op, want, len(fn.Inputs))
+			failNode(fn.ID, "%s takes %d input(s), got %d", fn.Op, want, len(fn.Inputs))
 		}
 	}
 	for _, fn := range f.Nodes {
 		for _, id := range fn.Inputs {
 			in := nodes[id]
 			if in == nil {
-				fail("node %s: unknown input %q", fn.ID, id)
+				failNode(fn.ID, "unknown input %q", id)
 				continue
 			}
 			nodes[fn.ID].Inputs = append(nodes[fn.ID].Inputs, in)
@@ -139,11 +154,20 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 	if root == nil {
 		fail("root %q is not a node", f.Root)
 	}
+	output := f.Output
+	if output != "" {
+		path, err := (&registry.Param{Type: "path"}).Parse(output)
+		if err != nil {
+			fail("output %w", err)
+		} else {
+			output = path.(string)
+		}
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 
-	g := &Graph{Name: f.Name, Root: root}
+	g := &Graph{Name: f.Name, Root: root, Output: output}
 	const visiting, done = 1, 2
 	state := map[*Node]int{}
 	var visit func(n *Node, path []string) error
@@ -177,11 +201,18 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		}
 	}
 	for _, n := range g.Nodes[reachable:] {
-		fail("node %s: output is never used by root %q", n.ID, f.Root)
+		failNode(n.ID, "output is never used by root %q", f.Root)
 	}
+	stdin := ""
 	for _, n := range g.Nodes {
+		if n.Manifest.Op == "SourceStdin" {
+			if stdin != "" {
+				failNode(n.ID, "standard input is already read by %s; read it once and reuse that stream", stdin)
+			}
+			stdin = n.ID
+		}
 		if err := n.checkStreams(); err != nil {
-			fail("node %s: %w", n.ID, err)
+			failNode(n.ID, "%w", err)
 		}
 	}
 	return g, errors.Join(errs...)

@@ -42,6 +42,7 @@ func TestBuildErrors(t *testing.T) {
 		"wrong sort key":   {b + `,{"id":"s","op":"Sort","inputs":["b"],"params":{"col":2}},{"id":"r","op":"RepeatedByKey","inputs":["s"]}`, `must be sorted by column 1, but is sorted by column 2`},
 		"numeric join key": {b + `,{"id":"s","op":"Sort","inputs":["b"],"params":{"col":1,"numeric":true}},{"id":"r","op":"RepeatedByKey","inputs":["s"]}`, `numeric`},
 		"order lost":       {b + `,{"id":"e","op":"ExtractMatches","inputs":["b"],"params":{"pattern":"x"}},{"id":"r","op":"CountAdjacent","inputs":["e"]}`, `must be sorted first`},
+		"two stdins":       {`{"id":"x","op":"SourceStdin"},{"id":"y","op":"SourceStdin"},{"id":"r","op":"ZipStreams","inputs":["x","y"]}`, `node y: standard input is already read by x`},
 		"unknown field":    {`{"id":"r","op":"SourceStdin","input":[]}`, `unknown field`},
 	} {
 		_, err := build(t, c.nodes)

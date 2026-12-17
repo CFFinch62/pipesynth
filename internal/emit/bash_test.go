@@ -179,6 +179,7 @@ func TestEveryOperator(t *testing.T) {
 	cases := []struct{ op, nodes, stdin, want string }{
 		{"SourceStdin", `{"id":"r","op":"SourceStdin"}`, "a\n", "a\n"},
 		{"SourceFile", `{"id":"r","op":"SourceFile","params":{"path":"-f 1"}}`, "", "b\na\nb\n"},
+		{"SourceExec", `{"id":"r","op":"SourceExec","params":{"command":"echo \"it's\"; cat"}}`, "must not be read\n", "it's\n"},
 		{"WalkDirectory", `{"id":"w","op":"WalkDirectory","params":{"root":".","glob":"*1"}},{"id":"r","op":"CharMap","inputs":["w"],"params":{"set1":"\\0","set2":"\\n"}}`, "", "./-f 1\n"},
 		{"ExtractPrintableStrings", in + `{"id":"r","op":"ExtractPrintableStrings","inputs":["in"]}`, "\x01abcd\x02ab\x00", "abcd\n"},
 		{"FilterMatch", in + `{"id":"r","op":"FilterMatch","inputs":["in"],"params":{"pattern":"it's|-x","ignore_case":true}}`, "IT'S\n-X\nno\n", "IT'S\n-X\n"},
@@ -233,6 +234,7 @@ func TestFailuresAreReported(t *testing.T) {
 	for name, c := range map[string]struct{ nodes, stdin string }{
 		"missing source":    {`{"id":"f","op":"SourceFile","params":{"path":"gone"}},{"id":"r","op":"FilterMatch","inputs":["f"],"params":{"pattern":"x"}}`, ""},
 		"missing argument":  {in + `{"id":"f","op":"SourceFile","params":{"path":"gone"}},{"id":"r","op":"FilterBySet","inputs":["in","f"]}`, "a\n"},
+		"exec fails":        {`{"id":"r","op":"SourceExec","params":{"command":"ls gone | cat"}}`, ""},
 		"bad regex":         {in + `{"id":"r","op":"FilterMatch","inputs":["in"],"params":{"pattern":"("}}`, "a\n"},
 		"mid-pipeline":      {in + `{"id":"m","op":"FilterMatch","inputs":["in"],"params":{"pattern":"("}},{"id":"r","op":"CountRecords","inputs":["m"]}`, "a\n"},
 		"bc runtime error":  {in + `{"id":"r","op":"EvalMath","inputs":["in"]}`, "1/0\n"},
@@ -275,6 +277,20 @@ func TestSharedAndBackgroundStdin(t *testing.T) {
 	}
 	// Stdin itself can be shared.
 	wantOK(t, compileNodes(t, in+`{"id":"r","op":"ZipStreams","inputs":["in","in"]}`), "a\nb\n", nil, "a\ta\nb\tb\n")
+}
+
+func TestOutputFile(t *testing.T) {
+	script := compile(t, `{"name":"t","root":"s","output":"data file","nodes":[
+		{"id":"f","op":"SourceFile","params":{"path":"data file"}},{"id":"s","op":"Sort","inputs":["f"]}]}`)
+	// The output may replace its own input.
+	wantOK(t, script+"cat 'data file'\n", "", files{"data file": "b\na\n"}, "a\nb\n")
+	// A failed run leaves an existing output alone.
+	script = compile(t, `{"name":"t","root":"c","output":"out","nodes":[
+		{"id":"in","op":"SourceStdin"},{"id":"c","op":"EvalMath","inputs":["in"]}]}`)
+	out, errOut, code := run(t, strings.Replace(script, "rm -rf", "cat out; rm -rf", 1), "1+1\n1/0\n", files{"out": "old\n"})
+	if code == 0 || out != "old\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q\n%s", code, out, errOut, script)
+	}
 }
 
 // Parameters must reach the tools as data, whatever they contain.

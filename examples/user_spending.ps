@@ -1,0 +1,10 @@
+# Total spending per user. users.tsv holds id and name; tx.tsv holds id and amount.
+
+stream users = file("users.tsv") | sort(col=1)
+stream tx    = file("tx.tsv")    | sort(col=1)
+
+join(users, tx)
+  | group_sum(key_cols="1,2", val_col=3, decimals=2)
+  | sort(col=3, numeric=true, desc=true)
+  | table()
+  | emit(stdout)

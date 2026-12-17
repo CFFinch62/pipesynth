@@ -8,13 +8,16 @@ import (
 	"strings"
 
 	"pipesynth/internal/dag"
+	"pipesynth/internal/dsl"
 	"pipesynth/internal/emit"
 	"pipesynth/internal/registry"
 )
 
 const usage = `usage:
-  pipesynth build [-o script.sh] pipeline.json   compile a pipeline
-  pipesynth ops                                  list the available operators
+  pipesynth build [-o script.sh] pipeline.ps   compile a pipeline
+  pipesynth ops                                list the available functions
+
+A file ending in .json is read as a pipeline graph instead.
 `
 
 func main() {
@@ -42,7 +45,16 @@ func run(args []string) error {
 			for i := range m.Params {
 				labels[i] = m.Params[i].TypeLabel()
 			}
-			fmt.Printf("%s(%s)\n    %s\n", m.Op, strings.Join(labels, ", "), m.Description)
+			streams := ""
+			switch n := len(m.IO.Inputs); n {
+			case 0:
+				streams = "source"
+			case 1:
+				streams = "1 stream"
+			default:
+				streams = fmt.Sprintf("%d streams", n)
+			}
+			fmt.Printf("%s(%s)  [%s, %s]\n    %s\n", m.DSLName, strings.Join(labels, ", "), m.Op, streams, m.Description)
 		}
 		return nil
 	case "help", "-h", "--help":
@@ -63,9 +75,19 @@ func build(reg *registry.Registry, args []string) error {
 	if err != nil {
 		return err
 	}
-	g, err := dag.Parse(data, reg)
-	if err != nil {
-		return fmt.Errorf("%s:\n%w", fs.Arg(0), err)
+	var g *dag.Graph
+	if strings.HasSuffix(fs.Arg(0), ".json") {
+		if g, err = dag.Parse(data, reg); err != nil {
+			return fmt.Errorf("%s:\n%w", fs.Arg(0), err)
+		}
+	} else {
+		var warnings []string
+		if g, warnings, err = dsl.Compile(fs.Arg(0), string(data), reg); err != nil {
+			return fmt.Errorf("compile failed\n%w", err)
+		}
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
 	}
 	script := emit.Bash(g)
 	if *out == "" {

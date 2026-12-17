@@ -1,0 +1,13 @@
+# Error codes in today.log that never occur in baseline.log, most frequent first.
+
+stream today    = file("today.log")    | extract(/ERR_[0-9]+/) | sort(unique=true)
+stream baseline = file("baseline.log") | extract(/ERR_[0-9]+/) | sort(unique=true)
+stream novel    = diff_left(today, baseline)
+
+file("today.log")
+  | extract(/ERR_[0-9]+/)
+  | filter_by_set(novel)
+  | sort()
+  | count_adjacent()
+  | sort(col=2, numeric=true, desc=true)
+  | emit(stdout)

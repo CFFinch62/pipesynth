@@ -1,0 +1,9 @@
+# Paths of files whose content already appeared under another path.
+
+dir(".")
+  | sha256()
+  | replace(/^\\?([0-9a-f]{64}) [ *]/, "\\1\\t")   # hash, tab, path
+  | sort(col=1)
+  | repeated_by_key(key_col=1)
+  | cut("2-")
+  | emit(stdout)
