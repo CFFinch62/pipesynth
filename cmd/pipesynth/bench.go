@@ -32,14 +32,17 @@ func bench(reg *registry.Registry, args []string) error {
 	mode := fs.String("mode", "", "optimize for fastest or smallest, overriding the program")
 	tools := fs.String("tools", "", "directory of custom tools")
 	force := fs.Bool("force", false, "run programs that may have side effects")
-	fs.Parse(args)
-	if fs.NArg() != 1 || *runs < 1 {
-		return fmt.Errorf("bench takes one pipeline file; put options before it\n%s", usage)
+	path, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if *runs < 1 {
+		return errors.New("-runs must be at least 1")
 	}
 	if err := addTools(reg, *tools); err != nil {
 		return err
 	}
-	g, err := load(reg, fs.Arg(0), *mode)
+	g, err := load(reg, path, *mode)
 	if err != nil {
 		return err
 	}

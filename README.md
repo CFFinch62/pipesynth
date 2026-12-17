@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is the Phase 4 bundle.
 
 ## Use
 
@@ -56,6 +56,15 @@ PATH="$PWD/tools/NAME:$PATH" ./visits.sh
 
 Each directory holds starter code, a specification (`gap_spec.json`) and the manifest that tells the compiler about the tool. Put a comment beside the call and it becomes the tool's description. Finish the TODOs, compile the C version with the command at the top of its source, and check that the manifest matches what you wrote. Until then the tool exits with an error.
 
+## Run it elsewhere
+
+```sh
+./pipesynth build -tools tools -bundle visits.tar.gz visits.ps
+tar -xzf visits.tar.gz && ./visits/run.sh
+```
+
+The archive holds the script, the custom tools it uses and `bundle.json`, which describes the inputs and requirements. It needs no `PATH` setup. The target still needs bash and the GNU tools, and the script names any that are missing before it starts. Compile C tools with `-static` if the target may have different libraries.
+
 ## Layout
 
 | Path | Purpose |
@@ -67,6 +76,7 @@ Each directory holds starter code, a specification (`gap_spec.json`) and the man
 | `internal/opt` | Optimizer |
 | `internal/emit` | Bash script generation |
 | `internal/shell` | Shell quoting |
+| `internal/bundle` | Archives that carry a script and its custom tools |
 | `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
 | `prototype` | The original Python prototype, kept for reference |
 

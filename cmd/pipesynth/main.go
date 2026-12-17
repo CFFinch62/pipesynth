@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"pipesynth/internal/bundle"
 	"pipesynth/internal/dag"
 	"pipesynth/internal/dsl"
 	"pipesynth/internal/emit"
@@ -20,6 +21,7 @@ import (
 
 const usage = `usage:
   pipesynth build [-o script.sh] [options] pipeline.ps   compile a pipeline
+  pipesynth build -bundle app.tar.gz pipeline.ps         pack it with its custom tools
   pipesynth bench [options] pipeline.ps                  compare it with its unoptimized form
   pipesynth gaps [options] pipeline.ps                   start the tools a pipeline lacks
   pipesynth ops [-tools dir]                             list the available functions
@@ -83,6 +85,24 @@ func run(args []string) error {
 	return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 }
 
+// parseArgs parses options before or after the one pipeline file and returns
+// the file.
+func parseArgs(fs *flag.FlagSet, args []string) (string, error) {
+	var files []string
+	for {
+		fs.Parse(args) // exits on errors
+		if fs.NArg() == 0 {
+			break
+		}
+		files = append(files, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(files) != 1 {
+		return "", fmt.Errorf("%s takes one pipeline file, got %d\n%s", fs.Name(), len(files), usage)
+	}
+	return files[0], nil
+}
+
 func addTools(reg *registry.Registry, dir string) error {
 	if dir == "" {
 		return nil
@@ -94,11 +114,10 @@ func gaps(reg *registry.Registry, args []string) error {
 	fs := flag.NewFlagSet("gaps", flag.ExitOnError)
 	lang := fs.String("lang", "c", "language of the starter code: c or python")
 	tools := fs.String("tools", "tools", "directory to write to; tools already there are not gaps")
-	fs.Parse(args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("gaps takes one pipeline file; put options before it\n%s", usage)
+	path, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	path := fs.Arg(0)
 	if isJSON(path) {
 		return errors.New("gaps reads pipeline programs, not JSON graphs")
 	}
@@ -152,14 +171,15 @@ func build(reg *registry.Registry, args []string) error {
 	mode := fs.String("mode", "", "fastest, smallest or none, overriding the program")
 	explain := fs.Bool("explain", false, "print each optimization to stderr")
 	tools := fs.String("tools", "", "directory of custom tools")
-	fs.Parse(args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("build takes one pipeline file; put options before it\n%s", usage)
+	archive := fs.String("bundle", "", "write the script and its custom tools to this .tar.gz file")
+	path, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
 	if err := addTools(reg, *tools); err != nil {
 		return err
 	}
-	g, err := load(reg, fs.Arg(0), *mode)
+	g, err := load(reg, path, *mode)
 	if err != nil {
 		return err
 	}
@@ -170,6 +190,20 @@ func build(reg *registry.Registry, args []string) error {
 	if *explain {
 		for _, n := range notes {
 			fmt.Fprintln(os.Stderr, n)
+		}
+	}
+	if *archive != "" {
+		info, err := bundle.Write(*archive, g)
+		if err != nil {
+			return err
+		}
+		for _, w := range info.Warnings {
+			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
+		fmt.Printf("%s: wrote %s/%s and %d custom tool(s)\nrequires: %s\n",
+			*archive, info.Name, info.Entry, len(info.Tools), strings.Join(info.Requires, " "))
+		if *out == "" {
+			return nil
 		}
 	}
 	script := emit.Bash(g)

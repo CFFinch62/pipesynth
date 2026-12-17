@@ -120,7 +120,15 @@ func TestAddTools(t *testing.T) {
 	}
 	write("x", tool)
 	if err := r.AddTools(dir); err != nil || r.LookupDSL("x") == nil {
-		t.Errorf("tool not added: %v", err)
+		t.Fatalf("tool not added: %v", err)
+	}
+	if got := r.LookupDSL("x").Dir; got != filepath.Join(dir, "x") {
+		t.Errorf("tool directory is %q", got)
+	}
+	write("y", strings.ReplaceAll(strings.ReplaceAll(tool, `custom.x`, `custom.y`), `"ps_x"`, `"../ps_y"`))
+	r, _ = Core()
+	if err := r.AddTools(dir); err == nil || !strings.Contains(err.Error(), "without a directory") {
+		t.Errorf("binary outside the tool directory accepted: %v", err)
 	}
 	write("y", strings.ReplaceAll(strings.ReplaceAll(tool, `custom.x`, `custom.y`), `"dsl_name":"x"`, `"dsl_name":"sort"`))
 	r, _ = Core()

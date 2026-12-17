@@ -36,7 +36,7 @@ static const char *opt_{{.Name}};{{if not .Required}} /* NULL if not given */{{e
 {{- end}}
 {{- end}}
 {{- range $i, $in := .IO.Inputs}}{{if $i}}
-static FILE *{{$in.Name}}; /* {{framing $in.Delimiter}} */
+static FILE *{{$in.Name}}; /* {{framing $in.Delimiter}}; read to the end, or the script fails with status 141 */
 {{- end}}{{end}}
 
 static void die(const char *msg) {

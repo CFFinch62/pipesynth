@@ -29,7 +29,7 @@ def parse_args():
 {{- end}}
 {{- end}}
 {{- range $i, $in := .IO.Inputs}}{{if $i}}
-    parser.add_argument("{{$in.Name}}", type=argparse.FileType("rb"))  # {{framing $in.Delimiter}}
+    parser.add_argument("{{$in.Name}}", type=argparse.FileType("rb"))  # {{framing $in.Delimiter}}; read to the end, or the script fails with status 141
 {{- end}}{{end}}
     return parser.parse_args()
 

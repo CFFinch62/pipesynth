@@ -37,6 +37,9 @@ type Manifest struct {
 	ClosesEarly     bool       `json:"closes_early,omitempty"`
 	StderrIsFailure bool       `json:"stderr_is_failure,omitempty"`
 	Argv            []Arg      `json:"argv"`
+
+	// Dir is the directory a custom tool was loaded from; "" for system tools.
+	Dir string `json:"-"`
 }
 
 // Param declares a typed operator parameter.
@@ -145,7 +148,7 @@ const Version = "2.0.0"
 // Load parses and checks a manifest file.
 func Load(data []byte) (*Registry, error) {
 	r := &Registry{byOp: map[string]*Manifest{}, byDSL: map[string]*Manifest{}}
-	return r, r.Add(data)
+	return r, r.add(data, "")
 }
 
 // AddTools adds the manifest of every tool in a directory, which holds one
@@ -163,7 +166,7 @@ func (r *Registry) AddTools(dir string) error {
 		if err != nil {
 			return err
 		}
-		if err := r.Add(data); err != nil {
+		if err := r.add(data, filepath.Dir(path)); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -174,8 +177,7 @@ func globEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
 }
 
-// Add parses a manifest file and adds its operators.
-func (r *Registry) Add(data []byte) error {
+func (r *Registry) add(data []byte, dir string) error {
 	var file File
 	if err := decodeStrict(data, &file); err != nil {
 		return fmt.Errorf("manifests: %w", err)
@@ -187,6 +189,9 @@ func (r *Registry) Add(data []byte) error {
 	for _, m := range file.Manifests {
 		if err := m.check(); err != nil {
 			errs = append(errs, fmt.Errorf("manifest %q: %w", m.ID, err))
+		}
+		if m.Dir = dir; dir != "" && (filepath.Base(m.Binary) != m.Binary || m.Binary == "." || m.Binary == "..") {
+			errs = append(errs, fmt.Errorf("manifest %q: binary must be a file name without a directory", m.ID))
 		}
 		if r.hasID(m.ID) || r.byDSL[m.DSLName] != nil || r.byOp[m.Op] != nil {
 			errs = append(errs, fmt.Errorf("manifest %q: duplicate id, dsl_name or algebraic_op", m.ID))

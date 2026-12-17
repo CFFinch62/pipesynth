@@ -121,7 +121,7 @@ Rules:
 * Starter code exits with "not implemented yet" until its author removes that line. Copying input through unchanged would let a pipeline give wrong results without an error.
 * Existing tool directories are never overwritten.
 * Apart from its gaps, the program must be valid. A name close to an existing function is reported as a possible typo.
-* Scripts find custom tools on `PATH`.
+* Scripts find custom tools on `PATH`, except in a bundle (Section 8.4), which carries its own.
 
 ---
 
@@ -286,11 +286,16 @@ For host applications executing thousands of small micro-tasks per second where 
 * **Transport:** Unix Domain Socket (`/tmp/pipesynth.sock`) or Windows Named Pipe.
 * **Framing Protocol:** Minimal binary header (`[4-byte magic "PSYN"][2-byte pipeline_id][4-byte payload_len][payload_bytes]`) $\rightarrow$ response (`[4-byte status_code][4-byte out_len][out_bytes]`).
 
-### 8.4 Interface 4: Self-Contained Portable Bundle Exporter (`--bundle`)
-Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compiled DAG's dependency list and packages:
-1. The minimal compiled POSIX shell script.
-2. Only the specific custom micro-binaries required by that DAG (omitting unused tools).
-3. Optional static BusyBox/Toybox binary for zero-dependency execution inside stripped containers or minimal appliances.
+### 8.4 Interface 4: Bundle Exporter (`-bundle`)
+`pipesynth build app.ps -tools tools -bundle dist/app.tar.gz` writes an archive with one directory, `app/`:
+
+* **`run.sh`:** the compiled script. Before it starts, it checks that every system tool it needs is installed, and otherwise lists the missing ones and exits with status 127.
+* **`bin/`:** only the custom tools that this program uses. The script runs them by full path, so `PATH` does not matter, a custom tool cannot shadow a system tool, and the directory can be moved or linked to.
+* **`bundle.json`:** what a host needs to know: the entry point, whether the pipeline reads standard input, the files it reads, where the output goes, the system tools it requires, and each custom tool's checksum and platform.
+
+Building the same program twice gives identical bytes. The build fails if a custom tool has not been compiled, and warns if one needs shared libraries on the target; compiling with `-static` avoids that.
+
+**BusyBox was rejected.** The original plan had an optional BusyBox for hosts with no tools at all. BusyBox has no `bash`, `join`, `comm` or `column`, and its `cut` and `tee` lack options that the scripts use. Targets need bash and the GNU tools listed in `bundle.json`.
 
 ---
 
@@ -320,7 +325,7 @@ Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compil
 * **Deliverables:**
   * Implement `libpipesynth.so` C ABI wrapper (`ps_run_file`, `ps_run_buffer`) with Python `ctypes` and Node/TypeScript FFI examples.
   * Implement `pipesynthd` Unix Domain Socket server with binary framing protocol.
-  * Implement `--bundle` dependency tracer and archive packager.
+  * (Done) Implement the `-bundle` dependency tracer and archive packager (Section 8.4).
 * **Acceptance Criteria:** External Python and TypeScript host scripts can invoke a compiled PipeSynth pipeline via both `libpipesynth.so` and `/tmp/pipesynth.sock` and verify output parity.
 
 ### Phase 5: Visual Workbench & Live Pipe Tap IDE

@@ -97,7 +97,7 @@ func TestFindGapsErrors(t *testing.T) {
 func TestSuggest(t *testing.T) {
 	for name, want := range map[string]string{
 		"srot": "sort", "group_summ": "group_sum", "filterbyset": "filter_by_set", "HashFiles": "sha256",
-		"t": "", "foo": "", "sessionize": "",
+		"t": "", "foo": "", "shout": "", "sessionize": "",
 	} {
 		if got := Suggest(name, core(t)); got != want {
 			t.Errorf("%s: got %q, want %q", name, got, want)

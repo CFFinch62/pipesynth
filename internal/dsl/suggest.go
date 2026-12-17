@@ -8,7 +8,7 @@ func Suggest(name string, reg *registry.Registry) string {
 		return m.DSLName // an operator name from a JSON graph
 	}
 	best, limit := "", 2
-	if len(name) < 5 {
+	if len(name) < 6 {
 		limit = 1
 	}
 	for _, m := range reg.All() {
