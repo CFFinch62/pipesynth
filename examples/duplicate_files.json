@@ -1,0 +1,12 @@
+{
+  "name": "duplicate_files",
+  "root": "paths",
+  "nodes": [
+    {"id": "files", "op": "WalkDirectory", "params": {"root": "."}},
+    {"id": "hashes", "op": "HashFiles", "inputs": ["files"]},
+    {"id": "rows", "op": "RegexReplace", "inputs": ["hashes"], "params": {"pattern": "^\\\\?([0-9a-f]{64}) [ *]", "replacement": "\\1\\t"}},
+    {"id": "by_hash", "op": "Sort", "inputs": ["rows"], "params": {"col": 1}},
+    {"id": "copies", "op": "RepeatedByKey", "inputs": ["by_hash"], "params": {"key_col": 1}},
+    {"id": "paths", "op": "SliceColumns", "inputs": ["copies"], "params": {"columns": "2-"}}
+  ]
+}

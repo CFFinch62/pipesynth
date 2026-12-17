@@ -1,0 +1,840 @@
+{
+  "version": "2.0.0",
+  "manifests": [
+    {
+      "id": "coreutils.cat.file",
+      "binary": "cat",
+      "package": "coreutils",
+      "category": "ingest",
+      "algebraic_op": "SourceFile",
+      "dsl_name": "file",
+      "description": "Read a file. Set sorted (and sorted_col) only if the file is already in LC_ALL=C order.",
+      "params": [
+        {"name": "path", "type": "path", "required": true},
+        {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
+        {"name": "sorted", "type": "bool", "default": false},
+        {"name": "sorted_col", "type": "int"}
+      ],
+      "io_contract": {
+        "inputs": [],
+        "output_delimiter": "from_param",
+        "output_order": "asserted",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "{{path}}"
+      ]
+    },
+    {
+      "id": "coreutils.cat.stdin",
+      "binary": "cat",
+      "package": "coreutils",
+      "category": "ingest",
+      "algebraic_op": "SourceStdin",
+      "dsl_name": "stdin",
+      "description": "Read the script's standard input.",
+      "params": [
+        {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
+        {"name": "sorted", "type": "bool", "default": false},
+        {"name": "sorted_col", "type": "int"}
+      ],
+      "io_contract": {
+        "inputs": [],
+        "output_delimiter": "from_param",
+        "output_order": "asserted",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": []
+    },
+    {
+      "id": "findutils.find.walk",
+      "binary": "find",
+      "package": "findutils",
+      "category": "ingest",
+      "algebraic_op": "WalkDirectory",
+      "dsl_name": "dir",
+      "description": "List regular files below a directory as NUL-terminated paths.",
+      "params": [
+        {"name": "root", "type": "path", "required": true},
+        {"name": "glob", "type": "string"}
+      ],
+      "io_contract": {
+        "inputs": [],
+        "output_delimiter": "null",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 3},
+      "ok_exit_codes": [0],
+      "argv": [
+        "{{root}}",
+        "-type",
+        "f",
+        {"if": "glob", "args": ["-name", "{{glob}}"]},
+        "-print0"
+      ]
+    },
+    {
+      "id": "binutils.strings.extract",
+      "binary": "strings",
+      "package": "binutils",
+      "category": "ingest",
+      "algebraic_op": "ExtractPrintableStrings",
+      "dsl_name": "strings",
+      "description": "Extract printable text from binary data.",
+      "params": [
+        {"name": "min_len", "type": "int", "default": 4}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-a",
+        "-n",
+        "{{min_len}}"
+      ]
+    },
+    {
+      "id": "grep.filter.match",
+      "binary": "grep",
+      "package": "grep",
+      "category": "filter",
+      "algebraic_op": "FilterMatch",
+      "dsl_name": "match",
+      "description": "Keep (or with invert, drop) whole lines that match an extended regex.",
+      "params": [
+        {"name": "pattern", "type": "regex", "required": true},
+        {"name": "ignore_case", "type": "bool", "default": false},
+        {"name": "invert", "type": "bool", "default": false}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "preserve",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0, 1],
+      "argv": [
+        "-aE",
+        {"if": "ignore_case", "args": ["-i"]},
+        {"if": "invert", "args": ["-v"]},
+        "-e",
+        "{{pattern}}"
+      ]
+    },
+    {
+      "id": "grep.project.extract",
+      "binary": "grep",
+      "package": "grep",
+      "category": "project",
+      "algebraic_op": "ExtractMatches",
+      "dsl_name": "extract",
+      "description": "Output each regex match on its own line.",
+      "params": [
+        {"name": "pattern", "type": "regex", "required": true},
+        {"name": "ignore_case", "type": "bool", "default": false}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0, 1],
+      "argv": [
+        "-aoE",
+        {"if": "ignore_case", "args": ["-i"]},
+        "-e",
+        "{{pattern}}"
+      ]
+    },
+    {
+      "id": "grep.filter.by_set",
+      "binary": "grep",
+      "package": "grep",
+      "category": "filter",
+      "algebraic_op": "FilterBySet",
+      "dsl_name": "filter_by_set",
+      "description": "Keep (or with invert, drop) lines found in a set of fixed strings. Matches whole lines unless whole_line is false.",
+      "params": [
+        {"name": "whole_line", "type": "bool", "default": true},
+        {"name": "invert", "type": "bool", "default": false}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"},
+          {"name": "set", "mode": "stream_arg", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "preserve",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(K)", "spawn_cost_weight": 3},
+      "ok_exit_codes": [0, 1],
+      "argv": [
+        "-aF",
+        {"if": "whole_line", "args": ["-x"]},
+        {"if": "invert", "args": ["-v"]},
+        "-f",
+        "{{in:set}}"
+      ]
+    },
+    {
+      "id": "coreutils.head.take",
+      "binary": "head",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "TakeFirst",
+      "dsl_name": "take",
+      "description": "Keep the first count lines.",
+      "params": [
+        {"name": "count", "type": "int", "required": true, "min": 0}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(1)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "closes_early": true,
+      "argv": [
+        "-n",
+        "{{count}}"
+      ]
+    },
+    {
+      "id": "coreutils.tail.skip",
+      "binary": "tail",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "SkipFirst",
+      "dsl_name": "skip",
+      "description": "Start output at line start_line; the default skips a one-line header.",
+      "params": [
+        {"name": "start_line", "type": "int", "default": 2}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-n",
+        "+{{start_line}}"
+      ]
+    },
+    {
+      "id": "gawk.filter.repeated_by_key",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "filter",
+      "algebraic_op": "RepeatedByKey",
+      "dsl_name": "repeated_by_key",
+      "description": "Keep every row after the first in each run of rows that share a key column.",
+      "params": [
+        {"name": "key_col", "type": "int", "default": 1}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab", "requires_order": "param:key_col"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 3},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-F",
+        "\t",
+        "{ k = ${{key_col}} \"\" } NR > 1 && k == p { print } { p = k }"
+      ]
+    },
+    {
+      "id": "gawk.project.filter",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "project",
+      "algebraic_op": "FilterAndProject",
+      "dsl_name": "select",
+      "description": "Keep rows where an awk predicate holds and output the chosen columns, tab-separated. The predicate is code: never build it from untrusted text.",
+      "params": [
+        {"name": "predicate", "type": "awk", "default": "1"},
+        {"name": "fields", "type": "column_list"},
+        {"name": "delimiter", "type": "char", "default": "\t"}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "none",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 3},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-v",
+        "FS={{delimiter|awkfs}}",
+        "-v",
+        "OFS=\t",
+        {"if": "fields", "args": ["({{predicate}}) { print {{fields|awk}} }"], "else": ["({{predicate}}) { $1 = $1; print }"]}
+      ]
+    },
+    {
+      "id": "coreutils.cut.fields",
+      "binary": "cut",
+      "package": "coreutils",
+      "category": "project",
+      "algebraic_op": "SliceColumns",
+      "dsl_name": "cut",
+      "description": "Keep a selection of columns such as 1,3-5 and output them tab-separated.",
+      "params": [
+        {"name": "columns", "type": "columns", "required": true},
+        {"name": "delimiter", "type": "char", "default": "\t"}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "none",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-d",
+        "{{delimiter}}",
+        "--output-delimiter=\t",
+        "-f",
+        "{{columns}}"
+      ]
+    },
+    {
+      "id": "coreutils.sort.standard",
+      "binary": "sort",
+      "package": "coreutils",
+      "category": "order",
+      "algebraic_op": "Sort",
+      "dsl_name": "sort",
+      "description": "Sort by the whole line, or by one tab-separated column.",
+      "params": [
+        {"name": "col", "type": "int"},
+        {"name": "numeric", "type": "bool", "default": false},
+        {"name": "desc", "type": "bool", "default": false},
+        {"name": "unique", "type": "bool", "default": false}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "sort_params",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N log N)", "memory": "O(N)", "spawn_cost_weight": 5},
+      "ok_exit_codes": [0],
+      "argv": [
+        {"if": "numeric", "args": ["-n"]},
+        {"if": "desc", "args": ["-r"]},
+        {"if": "unique", "args": ["-u"]},
+        {"if": "col", "args": ["-t", "\t", "-k", "{{col}},{{col}}"]}
+      ]
+    },
+    {
+      "id": "coreutils.tsort.topo",
+      "binary": "tsort",
+      "package": "coreutils",
+      "category": "order",
+      "algebraic_op": "TopologicalSort",
+      "dsl_name": "toposort",
+      "description": "Order the items in whitespace-separated dependency pairs; fails on a cycle.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(N)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": []
+    },
+    {
+      "id": "gawk.reduce.group_sum",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "reduce",
+      "algebraic_op": "GroupSum",
+      "dsl_name": "group_sum",
+      "description": "Sum a column per distinct key. The key may span several columns. Row order is unspecified.",
+      "params": [
+        {"name": "key_cols", "type": "column_list", "required": true},
+        {"name": "val_col", "type": "int", "required": true},
+        {"name": "decimals", "type": "int", "min": 0}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(K)", "spawn_cost_weight": 4},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-F",
+        "\t",
+        "-v",
+        "OFS=\t",
+        {"if": "decimals", "args": ["{ sum[{{key_cols|awk}}] += ${{val_col}} } END { for (k in sum) printf \"%s\\t%.{{decimals}}f\\n\", k, sum[k] }"], "else": ["{ sum[{{key_cols|awk}}] += ${{val_col}} } END { for (k in sum) printf \"%s\\t%.15g\\n\", k, sum[k] }"]}
+      ]
+    },
+    {
+      "id": "gawk.reduce.count_adjacent",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "reduce",
+      "algebraic_op": "CountAdjacent",
+      "dsl_name": "count_adjacent",
+      "description": "Count runs of identical lines; outputs line, tab, count.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline", "requires_order": "grouped"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 3},
+      "ok_exit_codes": [0],
+      "argv": [
+        "{ s = $0 \"\" } NR > 1 && s != p { print p \"\\t\" n; n = 0 } { p = s; n++ } END { if (NR) print p \"\\t\" n }"
+      ]
+    },
+    {
+      "id": "coreutils.uniq.dedup",
+      "binary": "uniq",
+      "package": "coreutils",
+      "category": "reduce",
+      "algebraic_op": "DedupAdjacent",
+      "dsl_name": "uniq",
+      "description": "Collapse runs of identical lines; with repeated, output only lines that occur more than once.",
+      "params": [
+        {"name": "repeated", "type": "bool", "default": false}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline", "requires_order": "grouped"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        {"if": "repeated", "args": ["-d"]}
+      ]
+    },
+    {
+      "id": "grep.reduce.count_records",
+      "binary": "grep",
+      "package": "grep",
+      "category": "reduce",
+      "algebraic_op": "CountRecords",
+      "dsl_name": "count",
+      "description": "Count records, including a last one without a newline (which wc -l misses).",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0, 1],
+      "argv": [
+        "-ac",
+        ""
+      ]
+    },
+    {
+      "id": "coreutils.wc.bytes",
+      "binary": "wc",
+      "package": "coreutils",
+      "category": "reduce",
+      "algebraic_op": "CountBytes",
+      "dsl_name": "count_bytes",
+      "description": "Count bytes.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-c"
+      ]
+    },
+    {
+      "id": "coreutils.join.inner",
+      "binary": "join",
+      "package": "coreutils",
+      "category": "join",
+      "algebraic_op": "InnerJoin",
+      "dsl_name": "join",
+      "description": "Join two tab-separated streams on a column. Outputs the key, the other left columns, then the other right columns.",
+      "params": [
+        {"name": "left_col", "type": "int", "default": 1},
+        {"name": "right_col", "type": "int", "default": 1}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "left", "mode": "stream_arg", "delimiter": "tab", "requires_order": "param:left_col"},
+          {"name": "right", "mode": "stream_arg", "delimiter": "tab", "requires_order": "param:right_col"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "first_column",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "--check-order",
+        "-t",
+        "\t",
+        "-1",
+        "{{left_col}}",
+        "-2",
+        "{{right_col}}",
+        "{{in:left}}",
+        "{{in:right}}"
+      ]
+    },
+    {
+      "id": "coreutils.paste.zip",
+      "binary": "paste",
+      "package": "coreutils",
+      "category": "join",
+      "algebraic_op": "ZipStreams",
+      "dsl_name": "zip",
+      "description": "Pair up lines of two streams by position; a shorter stream is padded with empty fields.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "left", "mode": "stream_arg", "delimiter": "newline"},
+          {"name": "right", "mode": "stream_arg", "delimiter": "newline"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "{{in:left}}",
+        "{{in:right}}"
+      ]
+    },
+    {
+      "id": "coreutils.comm.diff_left",
+      "binary": "comm",
+      "package": "coreutils",
+      "category": "set_op",
+      "algebraic_op": "SetDifferenceLeft",
+      "dsl_name": "diff_left",
+      "description": "Lines in left that are not in right.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "left", "mode": "stream_arg", "delimiter": "newline", "requires_order": "line"},
+          {"name": "right", "mode": "stream_arg", "delimiter": "newline", "requires_order": "line"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "line",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "--check-order",
+        "-23",
+        "{{in:left}}",
+        "{{in:right}}"
+      ]
+    },
+    {
+      "id": "coreutils.comm.intersect",
+      "binary": "comm",
+      "package": "coreutils",
+      "category": "set_op",
+      "algebraic_op": "SetIntersect",
+      "dsl_name": "intersect",
+      "description": "Lines present in both left and right.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "left", "mode": "stream_arg", "delimiter": "newline", "requires_order": "line"},
+          {"name": "right", "mode": "stream_arg", "delimiter": "newline", "requires_order": "line"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "line",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "--check-order",
+        "-12",
+        "{{in:left}}",
+        "{{in:right}}"
+      ]
+    },
+    {
+      "id": "sed.format.substitute",
+      "binary": "sed",
+      "package": "sed",
+      "category": "format",
+      "algebraic_op": "RegexReplace",
+      "dsl_name": "replace",
+      "description": "Replace every match of an extended regex. The replacement may use & and \\1 to \\9.",
+      "params": [
+        {"name": "pattern", "type": "regex", "required": true},
+        {"name": "replacement", "type": "string", "required": true}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-E",
+        "s/{{pattern|sed}}/{{replacement|sed}}/g"
+      ]
+    },
+    {
+      "id": "coreutils.tr.map",
+      "binary": "tr",
+      "package": "coreutils",
+      "category": "format",
+      "algebraic_op": "CharMap",
+      "dsl_name": "tr",
+      "description": "Translate single characters. Leave out set2 and set delete or squeeze to remove or collapse the characters in set1.",
+      "params": [
+        {"name": "set1", "type": "string", "required": true},
+        {"name": "set2", "type": "string"},
+        {"name": "delete", "type": "bool", "default": false},
+        {"name": "squeeze", "type": "bool", "default": false}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "raw_bytes",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        {"if": "delete", "args": ["-d"]},
+        {"if": "squeeze", "args": ["-s"]},
+        "--",
+        "{{set1}}",
+        {"if": "set2", "args": ["{{set2}}"]}
+      ]
+    },
+    {
+      "id": "util-linux.column.table",
+      "binary": "env",
+      "extra_binaries": ["column"],
+      "package": "util-linux",
+      "category": "format",
+      "algebraic_op": "FormatTable",
+      "dsl_name": "table",
+      "description": "Align tab-separated columns for reading. Runs in C.UTF-8 because column escapes non-ASCII text under LC_ALL=C.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(N)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "LC_ALL=C.UTF-8",
+        "column",
+        "-t",
+        "-s",
+        "\t"
+      ]
+    },
+    {
+      "id": "bc.format.eval",
+      "binary": "env",
+      "extra_binaries": ["bc"],
+      "package": "bc",
+      "category": "format",
+      "algebraic_op": "EvalMath",
+      "dsl_name": "calc",
+      "description": "Evaluate one arithmetic expression per line. bc exits 0 on errors, so any stderr output counts as failure.",
+      "params": [],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "stderr_is_failure": true,
+      "argv": [
+        "BC_LINE_LENGTH=0",
+        "bc",
+        "-l"
+      ]
+    },
+    {
+      "id": "coreutils.tee.tap",
+      "binary": "tee",
+      "package": "coreutils",
+      "category": "system",
+      "algebraic_op": "TapStream",
+      "dsl_name": "tee",
+      "description": "Copy the stream to a file while passing it through.",
+      "params": [
+        {"name": "tap_path", "type": "path", "required": true}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "from_input",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "--",
+        "{{tap_path}}"
+      ]
+    },
+    {
+      "id": "findutils.xargs.parallel",
+      "binary": "xargs",
+      "package": "findutils",
+      "category": "system",
+      "algebraic_op": "ParallelMap",
+      "dsl_name": "parallel",
+      "description": "Run a command once per NUL-terminated item. Output order is unspecified, and commands that print more than one line can interleave.",
+      "params": [
+        {"name": "command", "type": "command", "required": true},
+        {"name": "workers", "type": "workers", "default": "auto"}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "paths", "mode": "stdin", "delimiter": "null"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-0",
+        "-r",
+        "-P",
+        "{{workers}}",
+        "-n",
+        "1",
+        "--",
+        "{{command}}"
+      ]
+    },
+    {
+      "id": "coreutils.sha256sum.hash",
+      "binary": "xargs",
+      "extra_binaries": ["sha256sum"],
+      "package": "findutils",
+      "category": "system",
+      "algebraic_op": "HashFiles",
+      "dsl_name": "sha256",
+      "description": "Hash files named by NUL-terminated paths, in parallel. Output is sha256sum format; a path with a backslash, newline or carriage return is escaped.",
+      "params": [
+        {"name": "workers", "type": "workers", "default": "auto"},
+        {"name": "batch", "type": "int", "default": 16}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "paths", "mode": "stdin", "delimiter": "null"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": true
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 4},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-0",
+        "-r",
+        "-P",
+        "{{workers}}",
+        "-n",
+        "{{batch}}",
+        "sha256sum",
+        "--"
+      ]
+    }
+  ]
+}

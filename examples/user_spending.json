@@ -1,0 +1,14 @@
+{
+  "name": "user_spending",
+  "root": "report",
+  "nodes": [
+    {"id": "users", "op": "SourceFile", "params": {"path": "users.tsv"}},
+    {"id": "tx", "op": "SourceFile", "params": {"path": "tx.tsv"}},
+    {"id": "users_by_id", "op": "Sort", "inputs": ["users"], "params": {"col": 1}},
+    {"id": "tx_by_id", "op": "Sort", "inputs": ["tx"], "params": {"col": 1}},
+    {"id": "joined", "op": "InnerJoin", "inputs": ["users_by_id", "tx_by_id"]},
+    {"id": "totals", "op": "GroupSum", "inputs": ["joined"], "params": {"key_cols": "1,2", "val_col": 3, "decimals": 2}},
+    {"id": "ranked", "op": "Sort", "inputs": ["totals"], "params": {"col": 3, "numeric": true, "desc": true}},
+    {"id": "report", "op": "FormatTable", "inputs": ["ranked"]}
+  ]
+}

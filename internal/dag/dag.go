@@ -1,0 +1,290 @@
+// Package dag parses pipeline graphs and checks them against the registry.
+package dag
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+
+	"pipesynth/internal/registry"
+)
+
+// File is the JSON form of a pipeline.
+type File struct {
+	Name  string     `json:"name"`
+	Root  string     `json:"root"`
+	Nodes []FileNode `json:"nodes"`
+}
+
+// FileNode is one operator as written in a pipeline file.
+type FileNode struct {
+	ID     string         `json:"id"`
+	Op     string         `json:"op"`
+	Inputs []string       `json:"inputs,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+// Graph is a validated pipeline.
+type Graph struct {
+	Name  string
+	Root  *Node
+	Nodes []*Node // topological order, inputs before consumers
+}
+
+// Node is a validated operator with parsed parameters, including defaults.
+type Node struct {
+	ID        string
+	Manifest  *registry.Manifest
+	Params    map[string]any
+	Inputs    []*Node
+	Consumers int // edges leaving this node
+	Out       Stream
+}
+
+// Stream is what is known about a node's output.
+type Stream struct {
+	Delimiter string
+	Order     Order
+}
+
+// Order is a known sort order. Col 0 means the whole line.
+type Order struct {
+	Known   bool
+	Col     int
+	Numeric bool
+	Desc    bool
+}
+
+func (o Order) String() string {
+	if !o.Known {
+		return "not known to be sorted"
+	}
+	s := "sorted by whole line"
+	if o.Col > 0 {
+		s = fmt.Sprintf("sorted by column %d", o.Col)
+	}
+	if o.Numeric {
+		s += ", numeric"
+	}
+	if o.Desc {
+		s += ", descending"
+	}
+	return s
+}
+
+// Names end up in script comments and temporary file names.
+var validName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+// Parse reads a pipeline file and validates it.
+func Parse(data []byte, reg *registry.Registry) (*Graph, error) {
+	var f File
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("invalid pipeline file: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("invalid pipeline file: unexpected data after the JSON object")
+	}
+	return Build(f, reg)
+}
+
+// Build validates a pipeline. It reports every problem it finds, not just the first.
+func Build(f File, reg *registry.Registry) (*Graph, error) {
+	var errs []error
+	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+
+	if !validName.MatchString(f.Name) {
+		fail("pipeline name %q must use only letters, digits, '_', '.' and '-'", f.Name)
+	}
+	nodes := map[string]*Node{}
+	for _, fn := range f.Nodes {
+		if !validName.MatchString(fn.ID) {
+			fail("node id %q must use only letters, digits, '_', '.' and '-'", fn.ID)
+		}
+		if nodes[fn.ID] != nil {
+			fail("node %s: duplicate id", fn.ID)
+			continue
+		}
+		n := &Node{ID: fn.ID, Manifest: reg.Lookup(fn.Op)}
+		nodes[fn.ID] = n
+		if n.Manifest == nil {
+			fail("node %s: unknown operator %q", fn.ID, fn.Op)
+			continue
+		}
+		params, err := parseParams(n.Manifest, fn.Params)
+		if err != nil {
+			fail("node %s: %w", fn.ID, err)
+		}
+		n.Params = params
+		if want := len(n.Manifest.IO.Inputs); len(fn.Inputs) != want {
+			fail("node %s: %s takes %d input(s), got %d", fn.ID, fn.Op, want, len(fn.Inputs))
+		}
+	}
+	for _, fn := range f.Nodes {
+		for _, id := range fn.Inputs {
+			in := nodes[id]
+			if in == nil {
+				fail("node %s: unknown input %q", fn.ID, id)
+				continue
+			}
+			nodes[fn.ID].Inputs = append(nodes[fn.ID].Inputs, in)
+		}
+	}
+	root := nodes[f.Root]
+	if root == nil {
+		fail("root %q is not a node", f.Root)
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+
+	g := &Graph{Name: f.Name, Root: root}
+	const visiting, done = 1, 2
+	state := map[*Node]int{}
+	var visit func(n *Node, path []string) error
+	visit = func(n *Node, path []string) error {
+		path = append(path, n.ID)
+		switch state[n] {
+		case done:
+			return nil
+		case visiting:
+			return fmt.Errorf("cycle: %s", strings.Join(path, " <- "))
+		}
+		state[n] = visiting
+		for _, in := range n.Inputs {
+			in.Consumers++
+			if err := visit(in, path); err != nil {
+				return err
+			}
+		}
+		state[n] = done
+		g.Nodes = append(g.Nodes, n)
+		return nil
+	}
+	// Start at the root, then cover the rest so cycles there are found too.
+	if err := visit(root, nil); err != nil {
+		return nil, err
+	}
+	reachable := len(g.Nodes)
+	for _, fn := range f.Nodes {
+		if err := visit(nodes[fn.ID], nil); err != nil {
+			return nil, err
+		}
+	}
+	for _, n := range g.Nodes[reachable:] {
+		fail("node %s: output is never used by root %q", n.ID, f.Root)
+	}
+	for _, n := range g.Nodes {
+		if err := n.checkStreams(); err != nil {
+			fail("node %s: %w", n.ID, err)
+		}
+	}
+	return g, errors.Join(errs...)
+}
+
+func parseParams(m *registry.Manifest, given map[string]any) (map[string]any, error) {
+	params := map[string]any{}
+	var errs []error
+	for name := range given {
+		if m.Param(name) == nil {
+			errs = append(errs, fmt.Errorf("%s has no parameter %q", m.Op, name))
+		}
+	}
+	for i := range m.Params {
+		p := &m.Params[i]
+		v, ok := given[p.Name]
+		if !ok {
+			v = p.Default
+		}
+		if v == nil {
+			if p.Required {
+				errs = append(errs, fmt.Errorf("missing parameter %q", p.Name))
+			}
+			continue
+		}
+		parsed, err := p.Parse(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("parameter %q %w", p.Name, err))
+			continue
+		}
+		params[p.Name] = parsed
+	}
+	return params, errors.Join(errs...)
+}
+
+// checkStreams verifies the input contracts and works out the output stream.
+func (n *Node) checkStreams() error {
+	var errs []error
+	for i, spec := range n.Manifest.IO.Inputs {
+		in := n.Inputs[i]
+		if !compatible(in.Out.Delimiter, spec.Delimiter) {
+			errs = append(errs, fmt.Errorf("input %s is %s-delimited, but %s needs %s",
+				in.ID, in.Out.Delimiter, n.Manifest.Op, spec.Delimiter))
+		}
+		if err := n.checkOrder(spec.Order, in); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	switch d := n.Manifest.IO.Output; d {
+	case "from_param":
+		n.Out.Delimiter = n.Params["delimiter"].(string)
+	case "from_input":
+		n.Out.Delimiter = n.Inputs[0].Out.Delimiter
+	default:
+		n.Out.Delimiter = d
+	}
+	col, _ := n.Params["col"].(int)
+	switch n.Manifest.IO.OutputOrder {
+	case "preserve":
+		n.Out.Order = n.Inputs[0].Out.Order
+	case "line":
+		n.Out.Order = Order{Known: true}
+	case "first_column":
+		n.Out.Order = Order{Known: true, Col: 1}
+	case "sort_params":
+		n.Out.Order = Order{Known: true, Col: col, Numeric: n.Params["numeric"] == true, Desc: n.Params["desc"] == true}
+	case "asserted":
+		sortedCol, _ := n.Params["sorted_col"].(int)
+		n.Out.Order = Order{Known: n.Params["sorted"] == true, Col: sortedCol}
+	}
+	return errors.Join(errs...)
+}
+
+func (n *Node) checkOrder(spec string, in *Node) error {
+	got := in.Out.Order
+	var want Order
+	switch {
+	case spec == "":
+		return nil
+	case spec == "grouped":
+		// Any sort leaves identical lines adjacent, because sort breaks ties
+		// on the whole line.
+		if !got.Known {
+			return fmt.Errorf("input %s must be sorted first so that identical lines are adjacent", in.ID)
+		}
+		return nil
+	case spec == "line":
+		want = Order{Known: true}
+	default:
+		want = Order{Known: true, Col: n.Params[strings.TrimPrefix(spec, "param:")].(int)}
+	}
+	if got != want {
+		return fmt.Errorf("input %s must be %s, but is %s", in.ID, want, got)
+	}
+	return nil
+}
+
+// compatible reports whether a stream can be read with the given framing.
+// Newline and tab streams are both line-framed, and raw bytes fit anything.
+func compatible(out, in string) bool {
+	if out == "raw_bytes" || in == "raw_bytes" {
+		return true
+	}
+	return (out == "null") == (in == "null")
+}

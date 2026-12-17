@@ -1,0 +1,294 @@
+package emit
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"pipesynth/internal/dag"
+	"pipesynth/internal/registry"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+type files map[string]string
+
+func compile(t *testing.T, pipeline string) string {
+	t.Helper()
+	reg, err := registry.Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := dag.Parse([]byte(pipeline), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Bash(g).Text
+}
+
+// compileNodes compiles a node list whose last operator has the id "r".
+func compileNodes(t *testing.T, nodes string) string {
+	t.Helper()
+	return compile(t, `{"name":"test","root":"r","nodes":[`+nodes+`]}`)
+}
+
+func example(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("../../examples/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return compile(t, string(data))
+}
+
+// run executes a script in a directory holding the given files. It also fails
+// the test if the script hangs or leaves processes or temporary files behind.
+func run(t *testing.T, script, stdin string, in files) (stdout, stderr string, code int) {
+	t.Helper()
+	dir, tmp := t.TempDir(), t.TempDir()
+	for name, content := range in {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scriptPath := filepath.Join(t.TempDir(), "script.sh")
+	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, scriptPath)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
+	cmd.Stdin = strings.NewReader(stdin)
+	cmd.WaitDelay = 2 * time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) || ctx.Err() != nil {
+		t.Fatalf("script did not finish cleanly: %v\n%s\nstderr: %s", err, script, errOut.String())
+	}
+	// Signal 0 succeeds while the script's process group has any member.
+	group := -cmd.Process.Pid
+	for deadline := time.Now().Add(2 * time.Second); syscall.Kill(group, 0) == nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			syscall.Kill(group, syscall.SIGKILL)
+			t.Errorf("left processes running\n%s", script)
+			break
+		}
+	}
+	if left, _ := os.ReadDir(tmp); len(left) > 0 {
+		t.Errorf("left %d temporary file(s) behind", len(left))
+	}
+	return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
+}
+
+func wantOK(t *testing.T, script, stdin string, in files, want string) {
+	t.Helper()
+	out, errOut, code := run(t, script, stdin, in)
+	if code != 0 || out != want || errOut != "" {
+		t.Errorf("exit %d\n got %q\nwant %q\nstderr %s\n%s", code, out, want, errOut, script)
+	}
+}
+
+func wantFail(t *testing.T, script, stdin string, in files) string {
+	t.Helper()
+	_, errOut, code := run(t, script, stdin, in)
+	if code == 0 || errOut == "" {
+		t.Errorf("exit %d, stderr %q; want a reported failure\n%s", code, errOut, script)
+	}
+	return errOut
+}
+
+func TestGolden(t *testing.T) {
+	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending"} {
+		path := "testdata/" + name + ".sh"
+		got := example(t, name)
+		if *update {
+			if err := os.MkdirAll("testdata", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != string(want) {
+			t.Errorf("%s changed; run go test ./internal/emit -update if that is intended\n%s", name, got)
+		}
+	}
+}
+
+func TestNovelErrors(t *testing.T) {
+	script := example(t, "novel_errors")
+	// ERR_1 is in the baseline but shares a line with ERR_12, and is a prefix of it.
+	today := "a ERR_1 x\nb ERR_12 x\nc ERR_12 ERR_1\nd ERR_7\ne ERR_12\nok\n"
+	wantOK(t, script, "", files{"today.log": today, "baseline.log": "z ERR_1\n"}, "ERR_12\t3\nERR_7\t1\n")
+	wantOK(t, script, "", files{"today.log": today, "baseline.log": today}, "")
+	wantOK(t, script, "", files{"today.log": "", "baseline.log": ""}, "")
+	wantOK(t, script, "", files{"today.log": today, "baseline.log": ""}, "ERR_12\t3\nERR_1\t2\nERR_7\t1\n")
+	wantFail(t, script, "", files{"today.log": today})
+	wantFail(t, script, "", files{"baseline.log": today})
+}
+
+func TestDuplicateFiles(t *testing.T) {
+	script := example(t, "duplicate_files")
+	wantOK(t, script, "", files{
+		"a one": "x\n", "b two": "x\n", "sub/-c": "x\n", "tab\there": "x\n", "it's": "y\n", "$(id)": "y\n", "other": "z\n",
+	}, "./it's\n./b two\n./sub/-c\n./tab\there\n")
+	wantOK(t, script, "", files{"new\nline": "x", "z": "x"}, "./z\n")
+	wantOK(t, script, "", files{"a": "x", `back\slash`: "x"}, "./back\\\\slash\n") // sha256sum's escaping
+	wantOK(t, script, "", nil, "")
+}
+
+func TestUserSpending(t *testing.T) {
+	script := example(t, "user_spending")
+	// Two users are called Ann, and one name contains a space.
+	users := "3\tBo Li\n1\tAnn\n2\tAnn\n4\tNobody\n"
+	tx := "1\t1234567.89\n2\t5\n3\t7.255\n1\t0.01\n"
+	wantOK(t, script, "", files{"users.tsv": users, "tx.tsv": tx},
+		"1  Ann    1234567.90\n3  Bo Li  7.25\n2  Ann    5.00\n")
+	wantOK(t, script, "", files{"users.tsv": users, "tx.tsv": ""}, "")
+	wantFail(t, script, "", files{"tx.tsv": tx})
+	wantFail(t, script, "", files{"users.tsv": users})
+}
+
+const in = `{"id":"in","op":"SourceStdin"},`
+
+// Each operator must do what its manifest says when run for real.
+func TestEveryOperator(t *testing.T) {
+	cases := []struct{ op, nodes, stdin, want string }{
+		{"SourceStdin", `{"id":"r","op":"SourceStdin"}`, "a\n", "a\n"},
+		{"SourceFile", `{"id":"r","op":"SourceFile","params":{"path":"-f 1"}}`, "", "b\na\nb\n"},
+		{"WalkDirectory", `{"id":"w","op":"WalkDirectory","params":{"root":".","glob":"*1"}},{"id":"r","op":"CharMap","inputs":["w"],"params":{"set1":"\\0","set2":"\\n"}}`, "", "./-f 1\n"},
+		{"ExtractPrintableStrings", in + `{"id":"r","op":"ExtractPrintableStrings","inputs":["in"]}`, "\x01abcd\x02ab\x00", "abcd\n"},
+		{"FilterMatch", in + `{"id":"r","op":"FilterMatch","inputs":["in"],"params":{"pattern":"it's|-x","ignore_case":true}}`, "IT'S\n-X\nno\n", "IT'S\n-X\n"},
+		{"FilterMatch", in + `{"id":"r","op":"FilterMatch","inputs":["in"],"params":{"pattern":"^$","invert":true}}`, "a\n\nb\x00\n", "a\nb\x00\n"},
+		{"ExtractMatches", in + `{"id":"r","op":"ExtractMatches","inputs":["in"],"params":{"pattern":"[0-9]+"}}`, "a1b22\nc\n3\x00\n", "1\n22\n3\n"},
+		{"FilterBySet", in + `{"id":"s","op":"SourceFile","params":{"path":"-f 1"}},{"id":"r","op":"FilterBySet","inputs":["in","s"]}`, "a\nab\nb\n", "a\nb\n"},
+		{"FilterBySet", in + `{"id":"s","op":"SourceFile","params":{"path":"-f 1"}},{"id":"r","op":"FilterBySet","inputs":["in","s"],"params":{"invert":true}}`, "a\nab\nb\n", "ab\n"},
+		{"TakeFirst", in + `{"id":"r","op":"TakeFirst","inputs":["in"],"params":{"count":1}}`, "a\nb\n", "a\n"},
+		{"SkipFirst", in + `{"id":"r","op":"SkipFirst","inputs":["in"]}`, "h\na\nb\n", "a\nb\n"},
+		{"RepeatedByKey", in + `{"id":"s","op":"Sort","inputs":["in"],"params":{"col":1}},{"id":"r","op":"RepeatedByKey","inputs":["s"]}`, "1\tb\n1.0\tx\n1\ta\n", "1\tb\n"},
+		{"FilterAndProject", in + `{"id":"r","op":"FilterAndProject","inputs":["in"],"params":{"predicate":"$2 > 1 || $1 == \"x\"","fields":"3,1","delimiter":" "}}`, "a 2 c\nx 0 z\ny 0 q\n", "c\ta\nz\tx\n"},
+		{"FilterAndProject", in + `{"id":"r","op":"FilterAndProject","inputs":["in"],"params":{"delimiter":"\\"}}`, "a\\b\n", "a\tb\n"},
+		{"FilterAndProject", in + `{"id":"r","op":"FilterAndProject","inputs":["in"],"params":{"delimiter":"|"}}`, "a|b||c\n", "a\tb\t\tc\n"},
+		{"SliceColumns", in + `{"id":"r","op":"SliceColumns","inputs":["in"],"params":{"columns":"1,3-","delimiter":":"}}`, "a:b:c:d\n", "a\tc\td\n"},
+		{"Sort", in + `{"id":"r","op":"Sort","inputs":["in"],"params":{"col":2,"numeric":true,"desc":true}}`, "a b\t9\nc\t10\n", "c\t10\na b\t9\n"},
+		{"Sort", in + `{"id":"r","op":"Sort","inputs":["in"],"params":{"unique":true}}`, "b\na\nb\n", "a\nb\n"},
+		{"TopologicalSort", in + `{"id":"r","op":"TopologicalSort","inputs":["in"]}`, "a\tb\nb\tc\n", "a\nb\nc\n"},
+		{"GroupSum", in + `{"id":"r","op":"GroupSum","inputs":["in"],"params":{"key_cols":"1","val_col":2}}`, "k\t1234567.89\nk\t0.01\n", "k\t1234567.9\n"},
+		{"CountAdjacent", in + `{"id":"s","op":"Sort","inputs":["in"]},{"id":"r","op":"CountAdjacent","inputs":["s"]}`, "1.0\n1\na b\na b\n\n", "\t1\n1\t1\n1.0\t1\na b\t2\n"},
+		{"DedupAdjacent", in + `{"id":"s","op":"Sort","inputs":["in"]},{"id":"r","op":"DedupAdjacent","inputs":["s"],"params":{"repeated":true}}`, "b\na\nb\n", "b\n"},
+		{"CountRecords", in + `{"id":"r","op":"CountRecords","inputs":["in"]}`, "a\nb", "2\n"},
+		{"CountRecords", in + `{"id":"r","op":"CountRecords","inputs":["in"]}`, "", "0\n"},
+		{"CountBytes", in + `{"id":"r","op":"CountBytes","inputs":["in"]}`, "a\nb", "3\n"},
+		{"InnerJoin", `{"id":"in","op":"SourceStdin","params":{"sorted":true,"sorted_col":1}},{"id":"f","op":"SourceFile","params":{"path":"j","sorted":true,"sorted_col":2}},{"id":"r","op":"InnerJoin","inputs":["in","f"],"params":{"right_col":2}}`, "a b\tx\nc\ty\n", "a b\tx\t1\n"},
+		{"ZipStreams", in + `{"id":"f","op":"SourceFile","params":{"path":"-f 1"}},{"id":"r","op":"ZipStreams","inputs":["in","f"]}`, "x\n", "x\tb\n\ta\n\tb\n"},
+		{"SetDifferenceLeft", `{"id":"in","op":"SourceStdin","params":{"sorted":true}},{"id":"f","op":"SourceFile","params":{"path":"s","sorted":true}},{"id":"r","op":"SetDifferenceLeft","inputs":["in","f"]}`, "a\nb\nc\n", "a\nc\n"},
+		{"SetIntersect", `{"id":"in","op":"SourceStdin","params":{"sorted":true}},{"id":"f","op":"SourceFile","params":{"path":"s","sorted":true}},{"id":"r","op":"SetIntersect","inputs":["in","f"]}`, "a\nb\nc\n", "b\n"},
+		{"RegexReplace", in + `{"id":"r","op":"RegexReplace","inputs":["in"],"params":{"pattern":"a/(b)","replacement":"\\1/e;'"}}`, "a/b a/b\n", "b/e;' b/e;'\n"},
+		{"CharMap", in + `{"id":"r","op":"CharMap","inputs":["in"],"params":{"set1":"-\r","delete":true}}`, "a-b\r\n", "ab\n"},
+		{"FormatTable", in + `{"id":"r","op":"FormatTable","inputs":["in"]}`, "é\tx\na\t\n", "é  x\na  \n"},
+		{"EvalMath", in + `{"id":"r","op":"EvalMath","inputs":["in"]}`, "1+1\n10^80\n", "2\n1" + strings.Repeat("0", 80) + "\n"},
+		{"TapStream", in + `{"id":"r","op":"TapStream","inputs":["in"],"params":{"tap_path":"-tap"}}`, "a\n", "a\n"},
+		{"ParallelMap", `{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"p","op":"ParallelMap","inputs":["in"],"params":{"command":["printf","<%s>\\n"],"workers":2}},{"id":"r","op":"Sort","inputs":["p"]}`, "b c\x00a\x00", "<a>\n<b c>\n"},
+		{"HashFiles", `{"id":"w","op":"WalkDirectory","params":{"root":".","glob":"s"}},{"id":"r","op":"HashFiles","inputs":["w"],"params":{"workers":1}}`, "", fmt.Sprintf("%x  ./s\n", sha256.Sum256([]byte("b\nd\n")))},
+	}
+	tested := map[string]bool{}
+	for _, c := range cases {
+		tested[c.op] = true
+		t.Run(c.op, func(t *testing.T) {
+			wantOK(t, compileNodes(t, c.nodes), c.stdin, files{"-f 1": "b\na\nb\n", "s": "b\nd\n", "j": "1\ta b\n2\tb\n"}, c.want)
+		})
+	}
+	reg, _ := registry.Core()
+	for _, m := range reg.All() {
+		if !tested[m.Op] {
+			t.Errorf("operator %s has no test", m.Op)
+		}
+	}
+}
+
+func TestFailuresAreReported(t *testing.T) {
+	for name, c := range map[string]struct{ nodes, stdin string }{
+		"missing source":    {`{"id":"f","op":"SourceFile","params":{"path":"gone"}},{"id":"r","op":"FilterMatch","inputs":["f"],"params":{"pattern":"x"}}`, ""},
+		"missing argument":  {in + `{"id":"f","op":"SourceFile","params":{"path":"gone"}},{"id":"r","op":"FilterBySet","inputs":["in","f"]}`, "a\n"},
+		"bad regex":         {in + `{"id":"r","op":"FilterMatch","inputs":["in"],"params":{"pattern":"("}}`, "a\n"},
+		"mid-pipeline":      {in + `{"id":"m","op":"FilterMatch","inputs":["in"],"params":{"pattern":"("}},{"id":"r","op":"CountRecords","inputs":["m"]}`, "a\n"},
+		"bc runtime error":  {in + `{"id":"r","op":"EvalMath","inputs":["in"]}`, "1/0\n"},
+		"dependency cycle":  {in + `{"id":"r","op":"TopologicalSort","inputs":["in"]}`, "a b\nb a\n"},
+		"false sort claim":  {`{"id":"in","op":"SourceStdin","params":{"sorted":true}},{"id":"f","op":"SourceFile","params":{"path":"f","sorted":true}},{"id":"r","op":"SetIntersect","inputs":["in","f"]}`, "c\nb\na\n"},
+		"mapped command":    {`{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"r","op":"ParallelMap","inputs":["in"],"params":{"command":["ls","--"]}}`, "gone\x00"},
+		"tool never starts": {`{"id":"g","op":"SourceFile","params":{"path":"gone"}},{"id":"f","op":"SourceFile","params":{"path":"f"}},{"id":"s","op":"Sort","inputs":["f"]},{"id":"r","op":"FilterBySet","inputs":["g","s"]}`, ""},
+		"in shared node":    {`{"id":"f","op":"SourceFile","params":{"path":"gone"}},{"id":"s","op":"Sort","inputs":["f"]},{"id":"r","op":"SetIntersect","inputs":["s","s"]}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantFail(t, compileNodes(t, c.nodes), c.stdin, files{"f": "a\nb\n"})
+		})
+	}
+}
+
+// A consumer that stops early must not turn into a failure, even through a
+// named pipe, but real upstream errors must still count.
+func TestEarlyClose(t *testing.T) {
+	big := strings.Repeat("a\n", 500_000)
+	wantOK(t, compileNodes(t, in+`{"id":"m","op":"FilterMatch","inputs":["in"],"params":{"pattern":"a"}},
+		{"id":"f","op":"SourceFile","params":{"path":"big"}},{"id":"s","op":"Sort","inputs":["f"]},
+		{"id":"z","op":"ZipStreams","inputs":["m","s"]},{"id":"r","op":"TakeFirst","inputs":["z"],"params":{"count":1}}`),
+		big, files{"big": big}, "a\ta\n")
+	wantFail(t, compileNodes(t, in+`{"id":"m","op":"FilterMatch","inputs":["in"],"params":{"pattern":"("}},
+		{"id":"r","op":"TakeFirst","inputs":["m"],"params":{"count":1}}`), big, nil)
+}
+
+func TestSharedAndBackgroundStdin(t *testing.T) {
+	// Stdin feeds a background job, which bash would otherwise give /dev/null.
+	wantOK(t, compileNodes(t, in+`{"id":"s","op":"Sort","inputs":["in"]},
+		{"id":"f","op":"SourceFile","params":{"path":"f","sorted":true}},{"id":"r","op":"SetIntersect","inputs":["s","f"]}`),
+		"c\nb\n", files{"f": "a\nb\n"}, "b\n")
+	// One stream used twice is computed once.
+	script := compileNodes(t, in+`{"id":"x","op":"ExtractMatches","inputs":["in"],"params":{"pattern":"[a-z]+"}},
+		{"id":"s","op":"Sort","inputs":["x"],"params":{"unique":true}},{"id":"n","op":"CountRecords","inputs":["s"]},
+		{"id":"r","op":"ZipStreams","inputs":["s","n"]}`)
+	wantOK(t, script, "b 1\na 2\nb 3\n", nil, "a\t2\nb\t\n")
+	if n := strings.Count(script, "grep -aoE"); n != 1 {
+		t.Errorf("shared stream computed %d times\n%s", n, script)
+	}
+	// Stdin itself can be shared.
+	wantOK(t, compileNodes(t, in+`{"id":"r","op":"ZipStreams","inputs":["in","in"]}`), "a\nb\n", nil, "a\ta\nb\tb\n")
+}
+
+// Parameters must reach the tools as data, whatever they contain.
+func TestNoInjection(t *testing.T) {
+	for _, nodes := range []string{
+		in + `{"id":"r","op":"FilterMatch","inputs":["in"],"params":{"pattern":"'; touch pwned; '$(touch pwned)` + "`touch pwned`" + `"}}`,
+		in + `{"id":"r","op":"RegexReplace","inputs":["in"],"params":{"pattern":"x/touch pwned/e;s/x","replacement":"/e touch pwned"}}`,
+		`{"id":"r","op":"WalkDirectory","params":{"root":".","glob":"' -exec touch pwned ; '"}}`,
+		in + `{"id":"r","op":"TapStream","inputs":["in"],"params":{"tap_path":"$(touch pwned)"}}`,
+	} {
+		script := compileNodes(t, nodes) + "\n[ ! -e pwned ] || { echo PWNED; exit 99; }\n"
+		out, errOut, code := run(t, script, "x\n", nil)
+		if code != 0 || strings.Contains(out, "PWNED") {
+			t.Errorf("exit %d, stdout %q, stderr %q\n%s", code, out, errOut, script)
+		}
+	}
+}

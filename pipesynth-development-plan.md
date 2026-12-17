@@ -1,0 +1,300 @@
+# PROJECT DEVELOPMENT PLAN: Stream-Oriented Tool-Composition Programming System (PipeSynth)
+
+## 1. Executive Summary & Core Philosophy
+This document defines the architecture, specifications, DSL grammar, optimization rules, integration APIs, and phased implementation roadmap for building a **Stream-Oriented Tool-Composition Programming System** (working codename: **PipeSynth**).
+
+### Core Design Mandate
+* **Paradigm:** Dataflow & Stream Composition grounded in the classic POSIX/Unix philosophy (*"do one thing and do it well"*).
+* **Goal:** Eliminate monolithic application code by decomposing problems into atomic data transformations, matching those atoms against an indexed registry of small standalone binaries (POSIX/GNU coreutils + custom micro-tools), identifying missing tool gaps, and compiling an optimal, minimal-footprint execution pipeline.
+* **Key Targets:**
+  1. **Smallest End Script Size:** Emit clean bash scripts with no runtime bloat. Pure POSIX `sh` and `execline` targets come later. Correctness outranks size: error handling is never dropped to make a script shorter, in any mode.
+  2. **Highest Throughput & Accuracy:** Leverage kernel ring-buffer pipes, `LC_ALL=C` byte-level processing, predicate pushdown, operator fusion, and multi-core `xargs -P` fan-out.
+  3. **Strict Stream Contracts:** Enforce newline-delimited records (`\n`), unambiguous internal field delimiters (`\t` or `\x1f`), and null-byte path safety (`\0`).
+
+---
+
+## 2. System Boundaries (Capabilities & Non-Goals)
+AI agents implementing or extending this system MUST enforce these architectural boundaries:
+
+| Dimension | Supported Scope (In-Bounds) | Excluded Scope (Out-of-Bounds) |
+| :--- | :--- | :--- |
+| **Data Structures** | Line-delimited records, TSV/CSV streams, logs, raw binary/hex streams, filesystem trees, key-value telemetry. | Deeply nested recursive graphs, arbitrary DOM/AST trees, cyclic in-memory object graphs. |
+| **State & Memory** | Stateless row-by-row filters, sliding windows, external-memory sorting/joining (GBs processed in MBs of RAM). | Low-latency random-access mutations (e.g., OLTP cell updates in a live database). |
+| **Execution Model** | Batch ETL pipelines, log/sensor analytics, build/asset automation, CLI workers, modular data-crunching sub-tasks. | Interactive 60fps GUIs, complex bidirectional network state machines (WebSockets, game loops). |
+| **Latency Profile** | Stream processing where throughput dominates; sub-second batch jobs; persistent Unix socket mode for micro-jobs. | Sub-millisecond synchronous function calls where `fork()/exec()` (~0.5–1ms) is unacceptable without daemon mode. |
+
+---
+
+## 3. System Architecture (4-Stage Synthesis & Compilation Pipeline)
+
+```text
+[ Problem Spec / DSL Source + Sample Data ]
+                    │
+                    ▼
+┌────────────────────────────────────────────────────────┐
+│ STAGE 1: Decomposition & DAG Planner                   │
+│ - Parses DSL or problem spec into a Directed Acyclic   │
+│   Graph (DAG) of atomic relational/stream operators.   │
+│ - Infers stream schemas, delimiters, and sort state.   │
+└───────────────────┬────────────────────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────────────────────┐
+│ STAGE 2: Capability Registry & Gap Analyzer            │
+│ - Queries JSON Tool Manifests for matching operators.  │
+│ - Identifies unmatched DAG nodes ("Tool Gaps") and     │
+│   emits formal Micro-Tool Scaffolding Specs.           │
+└───────────────────┬────────────────────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────────────────────┐
+│ STAGE 3: Cost-Based Optimizer & Graph Rewriter         │
+│ - Predicate Pushdown (move filters earliest).          │
+│ - Operator Fusion (merge adjacent grep/cut/sed -> awk).│
+│ - Sort Elision (skip redundant sorts via metadata).    │
+│ - Locale (LC_ALL=C) & Parallelism (xargs -P) injection.│
+└───────────────────┬────────────────────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────────────────────┐
+│ STAGE 4: Script Emitter & Runtime Harness              │
+│ - Generates standalone POSIX script + dependency list. │
+│ - Wraps streams with strict exit-code & delimiter checks│
+└────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 4. Atomic Stream Algebra & Tool Capability Registry
+
+### 4.1 Canonical Pipeline Stages
+Every problem decomposes into five canonical transformation categories:
+1. **Ingest & Normalize:** Raw sources (`file`, `stdin`, `dir`, `binary`) $\rightarrow$ canonical newline-delimited stream.
+2. **Select & Project:** Row filtering (`Filter`) and column/byte slicing (`Project`).
+3. **Order & Align:** External merge sorting (`Sort`) and topological dependency ordering (`TopoSort`).
+4. **Reduce, Join & Set-Op:** Aggregation (`GroupCount`, `Sum`), relational joins (`InnerJoin`, `LeftJoin`), and set operations (`Intersect`, `DiffLeft`, `Union`).
+5. **Format & Fan-Out:** Alignment (`TableFormat`), stream splitting (`Tee`), and parallel worker dispatch (`ParallelMap`).
+
+### 4.2 Baseline POSIX/GNU Tool Reference Matrix
+The Capability Registry comes pre-populated with formal manifests for classic Unix utilities:
+
+* **Filtering & Editing:** `grep` (regex line predicate), `sed` (stream regex substitution/line deletion), `awk` (field-aware pattern-action processor & associative reducer), `tr` (single-char transliteration/squeeze/delete), `strings` (printable text extraction from binary).
+* **Field Projection & Reshaping:** `cut` (column/byte slicer), `paste` (horizontal line zipper), `join` (relational sorted-key join), `column` (aligned table formatter), `fold` / `fmt` (line/paragraph wrapping), `expand` / `unexpand` (tab/space conversion), `nl` / `pr` (numbering & pagination).
+* **Sorting, Set Theory & Routing:** `sort` (external merge sort), `uniq` (adjacent deduplication & frequency count), `comm` (3-column sorted set comparison: `-23` for $A - B$, `-12` for $A \cap B$), `tsort` (topological sort), `wc` (line/word/byte counters), `cat` / `tac` (forward/reverse stream), `head` / `tail` (windowing & `tail -n +2` header stripping), `tee` (T-junction stream tap), `split` / `csplit` (stream chunking), `shuf` (reservoir sampling).
+* **Comparison & Integrity:** `diff` / `patch` (unified delta generation & application), `cmp` (fast byte-level equivalence check), `sha256sum` / `cksum` (content hashing).
+* **Filesystem & Execution Bridges:** `find` (predicate tree walker with `-print0`), `xargs` (stream-to-argument adapter with `-0` and `-P` concurrency), `tar` / `cpio` (stream archivers), `dd` (raw block copier), `basename` / `dirname` (path parsing), `stat` / `file` (inode metadata & magic-byte detection), `mktemp` (atomic scratch paths).
+* **Math, Logic & Encoding:** `bc` / `dc` (arbitrary-precision infix & RPN calculators), `test` (`[`) / `expr` (predicate evaluation), `seq` (numeric sequence generator), `m4` (macro preprocessor), `od` / `hexdump` (binary-to-hex/octal dumpers), `base64` (binary-safe ASCII framing).
+* **Process & Concurrency Control:** `timeout` (SLA watchdog), `flock` (advisory file locking), `envsubst` (safe environment variable templating), `ps` / `pgrep` / `kill` (process inspection & signaling).
+
+### 4.3 Tool Capability Manifest Schema
+The schema is [internal/registry/tool_manifest.schema.json](internal/registry/tool_manifest.schema.json) and the core manifests are in [internal/registry/manifests.json](internal/registry/manifests.json). Each manifest declares:
+
+* **Identity:** `id`, `binary`, `package`, `category`, `algebraic_op` (the name in DAG files) and `dsl_name` (the function name in the DSL).
+* **Typed parameters:** `params`, with types, defaults and limits, checked before anything is emitted.
+* **Arguments:** `argv`, a list of words rather than a command string. The emitter does all shell quoting, so a parameter can never become shell code.
+* **Stream contract:** `io_contract`, including the sort order each input needs (`requires_order`) and the order of the output (`output_order`). Order is tracked per column and direction, because a join on column 2 is not satisfied by a sort on column 1.
+* **Exit status:** `ok_exit_codes` (for example `[0, 1]` for `grep`, where 1 means no match), `closes_early` for tools such as `head` that cause SIGPIPE upstream, and `stderr_is_failure` for tools such as `bc` that exit 0 on errors.
+
+### 4.4 Gap Analyzer Specification
+When the DAG Planner produces a node whose `algebraic_op` and `io_contract` cannot be satisfied by any registered tool (or valid composition of registered tools), the Gap Analyzer emits a **Missing Tool Specification (`gap_spec.json`)**:
+* **Required Output:**
+  1. `gap_id`: Unique identifier for the missing atomic step.
+  2. `functional_description`: Plain-English specification of the exact input-to-output transformation.
+  3. `input_schema` & `output_schema`: Field positions, types, and delimiters (`\t` or `\0`).
+  4. `constraints`: Memory ceiling (must be $O(1)$ streaming unless explicitly marked stateful), zero external runtime dependencies preferred (C99, Zig, Rust, or minimal Python/awk).
+  5. `scaffolding_code`: Auto-generated source file with standard `stdin` line-loop, `LC_ALL=C` handling, `stderr` error reporting, and exit-code contract pre-wired.
+
+---
+
+## 5. The PipeSynth DSL Specification
+
+### 5.1 Design Goals
+* Declarative, whitespace-clean syntax (no shell quoting/escaping nightmares).
+* First-class support for branching DAGs (streams assigned to named variables and merged via multi-input operators like `join` or `diff_left`).
+* Compiles directly to minimal POSIX `sh` / `bash` (with `<(...)` process substitution) or `execline`.
+
+### 5.2 Formal EBNF Grammar
+
+Lexical rules: `#` starts a comment that runs to the end of the line. A line whose first token is `|` continues the previous statement, and newlines inside parentheses are ignored. `\` escapes the next character in strings (`\"`, `\\`, `\n`, `\t`), and `\/` is a slash inside a regex. Stage names are the `dsl_name` values in the manifests.
+
+```ebnf
+program        = { [ statement ] NEWLINE } ;
+statement      = assignment | pipeline_expr | directive ;
+directive      = "@opt" IDENT "=" literal ;
+assignment     = "stream" IDENT "=" pipeline_expr ;
+pipeline_expr  = source_expr { "|" stage_expr } [ "|" sink_expr ] ;
+
+source_expr    = "file" "(" STRING [ "," named_args ] ")"
+               | "dir" "(" STRING [ "," named_args ] ")"
+               | "stdin" "(" [ named_args ] ")"
+               | "exec" "(" STRING ")"
+               | IDENT ;
+
+stage_expr     = IDENT "(" [ arg_list ] ")" ;
+sink_expr      = "emit" "(" ( "stdout" | STRING ) [ "," named_args ] ")" ;
+
+arg_list       = arg { "," arg } ;
+arg            = named_arg | positional_arg ;
+named_arg      = IDENT "=" literal ;
+positional_arg = literal | IDENT ;
+
+literal        = STRING | REGEX | NUMBER | BOOLEAN ;
+IDENT          = [a-zA-Z_][a-zA-Z0-9_]* ;
+STRING         = '"' { ESCAPE | ANY_CHAR_EXCEPT_QUOTE_OR_BACKSLASH } '"' ;
+REGEX          = '/' { ESCAPE | ANY_CHAR_EXCEPT_SLASH_OR_BACKSLASH } '/' [ 'i' ] ;
+ESCAPE         = '\' ANY_CHAR ;
+NUMBER         = [0-9]+ ( '.' [0-9]+ )? ;
+BOOLEAN        = "true" | "false" ;
+```
+
+### 5.3 Reference DSL Example & Compiled Target
+`match` keeps whole lines and `extract` outputs only the matched text.
+
+**Input DSL (`novel_errors.ps`):**
+```text
+@opt mode = "fastest"
+
+stream today    = file("today.log")    | extract(/ERR_[0-9]+/) | sort(unique=true)
+stream baseline = file("baseline.log") | extract(/ERR_[0-9]+/) | sort(unique=true)
+stream novel    = diff_left(today, baseline)
+
+file("today.log")
+  | extract(/ERR_[0-9]+/)
+  | filter_by_set(novel)
+  | sort()
+  | count_adjacent()
+  | sort(col=2, numeric=true, desc=true)
+  | emit(stdout)
+```
+
+Codes are extracted before they are filtered. Filtering whole lines first, as in Example A of the reference PDF, also counts baseline codes that share a line with a novel one, and lets `ERR_1` match `ERR_12`.
+
+**Compiled Output** (without the header and helper function; the full script is [internal/emit/testdata/novel_errors.sh](internal/emit/testdata/novel_errors.sh)):
+```sh
+tmp=$(mktemp -d)
+trap 'kill $(jobs -p) 2>/dev/null || :; rm -rf -- "$tmp"' EXIT
+
+mkfifo "$tmp/novel" "$tmp/today_set" "$tmp/baseline_set"
+{ comm --check-order -23 "$tmp/today_set" "$tmp/baseline_set"; } > "$tmp/novel" & p1=$!
+{ allow 1 grep -aoE -e 'ERR_[0-9]+' < today.log | sort -u; } > "$tmp/today_set" & p2=$!
+{ allow 1 grep -aoE -e 'ERR_[0-9]+' < baseline.log | sort -u; } > "$tmp/baseline_set" & p3=$!
+allow 1 grep -aoE -e 'ERR_[0-9]+' < today.log | allow 1 grep -aF -x -f "$tmp/novel" | sort | awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | sort -n -r -t $'\t' -k 2,2
+wait "$p1"
+wait "$p2"
+wait "$p3"
+```
+
+Extra inputs use named pipes and `wait` instead of `<(...)`, because bash discards the exit status of process substitutions: a missing `baseline.log` would otherwise give wrong results with exit status 0.
+
+---
+
+## 6. Cost-Based Optimizer Rules
+The Compiler MUST implement four deterministic optimization passes over the DAG before code emission:
+
+1. **Pass 1: Predicate Pushdown**
+   * *Rule:* Move `Filter` nodes (`grep`, `awk` conditionals) as close to `Source` nodes as possible, ahead of `Sort`, `Join`, and `Group` nodes, provided the filter predicate only references fields available at that earlier stage.
+   * *Impact:* Shrinks byte volume before $O(N \log N)$ sorts and reduces kernel pipe copy overhead.
+2. **Pass 2: Sort & Deduplication Elision**
+   * *Rule:* Track `is_sorted(key, order)` and `is_unique(key)` properties on every DAG edge. If a downstream `join` or `comm` requires `is_sorted(col=1, asc)` and the upstream edge already satisfies it, elide the redundant `sort` node. Fuse `sort | uniq` into `sort -u` when counts (`-c`) are not requested.
+3. **Pass 3: Operator Fusion (Mode-Dependent)**
+   * *Rule (when `@opt mode = "fastest"`):* Fuse adjacent `Filter` (`grep`) + `Project` (`cut`) + `Transform` (`sed`) chains into a single `awk` invocation when doing so eliminates $\ge 2$ process spawns on large streams.
+   * *Rule (when `@opt mode = "smallest"`):* Prefer pure single-purpose coreutils (`grep`, `cut`, `tr`) to keep script syntax minimal and transparent.
+4. **Pass 4: Locale & Parallel Fan-Out Injection**
+   * *Rule:* Prepend `export LC_ALL=C` whenever ASCII/byte semantics suffice. Automatically wrap `stateless_row = true` heavy filters in `xargs -0 -P $(nproc)` when processing multi-file directory streams (`dir(...)`).
+
+---
+
+## 7. Developer Environment & Workbench Specification
+The development environment for PipeSynth should be built around **stream observability** rather than traditional imperative variable watches:
+
+1. **Dual-Pane Synchronized Editor:**
+   * Left pane: Text DSL editor with syntax highlighting, autocomplete from `tool_manifest` registry, and inline error diagnostics.
+   * Right pane: Interactive visual DAG node-and-pipe graph (editing either pane updates the AST/DAG in real time).
+2. **Live Pipe Tap Inspector (Automated `tee` Injection):**
+   * Clicking any edge (pipe `|`) between two nodes injects a non-destructive `tee` probe on sample input data, displaying:
+     * First 25 output records formatted with visible delimiter markers (`[TAB]`, `[NL]`).
+     * Record count, total byte volume, and stage execution latency (ms).
+     * Exit status code (`0` or non-zero error output from `stderr`).
+3. **Interactive Gap Builder Wizard:**
+   * Highlights unresolved DAG nodes in amber, displays the generated `gap_spec.json`, scaffolds a minimal C99/Zig/Python `stdin -> stdout` filter template, compiles/tests it against sample stream data, and registers the resulting binary into the local Tool Registry.
+
+---
+
+## 8. Host Connectivity & Integration APIs
+External applications (Python, TypeScript, C#, Go, C++) can invoke PipeSynth pipelines as lightweight, high-speed modules via four interfaces:
+
+### 8.1 Interface 1: Standard POSIX Executable Mode (`stdin` / `stdout`)
+Every compiled pipeline is emitted as an executable script (`chmod +x`) accepting data via `stdin` or positional file arguments, writing results to `stdout`, and reporting structured errors on `stderr`.
+
+### 8.2 Interface 2: C ABI Shared Library (`libpipesynth.so` / `.dll`)
+Exposes a minimal C header (`pipesynth.h`) for direct FFI binding from any language:
+```c
+typedef struct {
+    int exit_code;
+    size_t bytes_in;
+    size_t bytes_out;
+    double elapsed_ms;
+    char* error_msg; // Caller frees via ps_free_str()
+} ps_result_t;
+
+// Execute a compiled script or DSL string against file paths or memory buffers
+ps_result_t ps_run_file(const char* pipeline_path, const char* input_path, const char* output_path);
+ps_result_t ps_run_buffer(const char* pipeline_path, const uint8_t* in_buf, size_t in_len, uint8_t** out_buf, size_t* out_len);
+void ps_free_buffer(uint8_t* buf);
+void ps_free_str(char* str);
+```
+
+### 8.3 Interface 3: Local Unix Domain Socket Daemon (`pipesynthd`)
+For host applications executing thousands of small micro-tasks per second where `fork()/exec()` overhead is undesirable:
+* **Transport:** Unix Domain Socket (`/tmp/pipesynth.sock`) or Windows Named Pipe.
+* **Framing Protocol:** Minimal binary header (`[4-byte magic "PSYN"][2-byte pipeline_id][4-byte payload_len][payload_bytes]`) $\rightarrow$ response (`[4-byte status_code][4-byte out_len][out_bytes]`).
+
+### 8.4 Interface 4: Self-Contained Portable Bundle Exporter (`--bundle`)
+Running `pipesynth build app.ps --bundle dist/module.tar.gz` inspects the compiled DAG's dependency list and packages:
+1. The minimal compiled POSIX shell script.
+2. Only the specific custom micro-binaries required by that DAG (omitting unused tools).
+3. Optional static BusyBox/Toybox binary for zero-dependency execution inside stripped containers or minimal appliances.
+
+---
+
+## 9. Phased Implementation Roadmap for AI Agents
+
+### Phase 1: Core Data Structures, Registry & Script Emitter (MVP) (complete)
+* **Deliverables:**
+  * Define `tool_manifest.schema.json` and populate initial manifests for the core POSIX/GNU tools (`grep`, `sed`, `awk`, `cut`, `paste`, `join`, `sort`, `uniq`, `comm`, `tr`, `wc`, `head`, `tail`, `tee`, `find`, `xargs`, `bc`, `sha256sum`, `column`, `tsort`).
+  * Implement internal DAG representation (`Node`, `Edge`, `StreamSchema`) and topological traversal.
+  * Build the POSIX `sh`/`bash` Script Emitter supporting linear pipes (`|`) and multi-input tools through named pipes.
+* **Acceptance Criteria:** Given a JSON DAG for the 3 reference pipelines (log diff, parallel hash dedup, TSV join-aggregate), emit valid shell scripts that pass automated test suites on Linux with `LC_ALL=C`. The hash dedup pipeline must handle any filename, including spaces, which Example B of the reference PDF does not.
+
+### Phase 2: DSL Parser & Gap Analyzer
+* **Deliverables:**
+  * Implement lexer and recursive-descent parser for the PipeSynth DSL (Section 5.2).
+  * Implement type/delimiter inference across DAG edges (automatically inserting `tr` or `awk` delimiter adapters when adjacent tools disagree on field separators).
+  * Build the Gap Analyzer to detect unmapped operators and emit `gap_spec.json` + C99/Python `stdin -> stdout` boilerplate templates.
+* **Acceptance Criteria:** Parsing invalid delimiter chains either auto-inserts a converter or emits a clear line-numbered compile error; unknown operators produce valid, compilable micro-tool templates.
+
+### Phase 3: Cost-Based Optimizer Passes
+* **Deliverables:**
+  * Implement Predicate Pushdown, Sort/Uniq Elision, Operator Fusion (`grep+cut+sed -> awk`), and `xargs -P` parallelization passes.
+  * Add benchmark harness comparing unoptimized vs. optimized pipeline execution time, memory RSS, and emitted script byte size.
+* **Acceptance Criteria:** Optimized pipelines demonstrate measurable reduction in execution time or process count on 100MB+ test datasets while producing byte-identical output.
+
+### Phase 4: Host Integration APIs & Bundle Exporter
+* **Deliverables:**
+  * Implement `libpipesynth.so` C ABI wrapper (`ps_run_file`, `ps_run_buffer`) with Python `ctypes` and Node/TypeScript FFI examples.
+  * Implement `pipesynthd` Unix Domain Socket server with binary framing protocol.
+  * Implement `--bundle` dependency tracer and archive packager.
+* **Acceptance Criteria:** External Python and TypeScript host scripts can invoke a compiled PipeSynth pipeline via both `libpipesynth.so` and `/tmp/pipesynth.sock` and verify output parity.
+
+### Phase 5: Visual Workbench & Live Pipe Tap IDE
+* **Deliverables:**
+  * Build lightweight cross-platform workbench (web/desktop) with synchronized DSL editor and DAG node canvas.
+  * Implement interactive edge-clicking `tee` probe inspection and Gap Builder Wizard UI.
+* **Acceptance Criteria:** User can load a sample dataset, wire/edit a 5-stage pipeline, inspect live intermediate rows at any pipe junction, scaffold a custom C99 filter for a gap, and export a standalone script.
+
+---
+
+## 10. Coding & Testing Standards for Implementing Agents
+* **Language:** Go, standard library only. It gives a static binary, and `-buildmode=c-shared` can produce the Phase 4 C ABI library. The original Python prototype is kept in `prototype/` for reference.
+* **Failure Detection:** Scripts set `set -euo pipefail`, which alone is not enough. They must also check the exit status of every background job, accept only the exit codes a manifest lists, and tolerate SIGPIPE only upstream of a tool that closes early. A failed script can already have written partial output, so callers must check the exit status.
+* **Testing Mandate:** Every compiler pass, tool manifest, and optimization rule MUST include golden-file tests (DSL input $\rightarrow$ expected shell output) and property-based stream tests verifying byte-identical results before and after optimization.

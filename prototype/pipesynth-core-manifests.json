@@ -1,0 +1,680 @@
+{
+  "version": "1.0.0",
+  "manifests": [
+    {
+      "id": "coreutils.grep.match",
+      "binary": "grep",
+      "package": "grep",
+      "category": "filter",
+      "algebraic_op": "FilterMatch",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "grep -E '{{pattern}}'"
+    },
+    {
+      "id": "coreutils.grep.extract",
+      "binary": "grep",
+      "package": "grep",
+      "category": "project",
+      "algebraic_op": "ExtractMatches",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "grep -oE '{{pattern}}'"
+    },
+    {
+      "id": "coreutils.grep.filter_by_set",
+      "binary": "grep",
+      "package": "grep",
+      "category": "filter",
+      "algebraic_op": "FilterBySet",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          },
+          {
+            "name": "pattern_set",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(K)",
+        "spawn_cost_weight": 3
+      },
+      "template": "grep -Ff {{pattern_set}}"
+    },
+    {
+      "id": "coreutils.sed.substitute",
+      "binary": "sed",
+      "package": "sed",
+      "category": "format",
+      "algebraic_op": "RegexReplace",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "sed -E 's/{{pattern}}/{{replacement}}/g'"
+    },
+    {
+      "id": "coreutils.awk.filter_project",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "project",
+      "algebraic_op": "FilterAndProject",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 3
+      },
+      "template": "awk -F'{{delimiter}}' -v OFS='{{delimiter}}' '{{predicate}} { print {{fields}} }'"
+    },
+    {
+      "id": "coreutils.awk.group_sum",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "reduce",
+      "algebraic_op": "GroupSum",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": false,
+        "preserves_sort_order": false,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(K)",
+        "spawn_cost_weight": 4
+      },
+      "template": "awk -F'\\t' '{ sum[${{key_col}}] += ${{val_col}} } END { for (k in sum) printf \"%s\\t%s\\n\", k, sum[k] }'"
+    },
+    {
+      "id": "coreutils.tr.transliterate",
+      "binary": "tr",
+      "package": "coreutils",
+      "category": "format",
+      "algebraic_op": "CharMap",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "raw_bytes"
+          }
+        ],
+        "output_delimiter": "raw_bytes",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "tr '{{set1}}' '{{set2}}'"
+    },
+    {
+      "id": "coreutils.cut.fields",
+      "binary": "cut",
+      "package": "coreutils",
+      "category": "project",
+      "algebraic_op": "SliceColumns",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "cut -d'{{delimiter}}' -f{{columns}}"
+    },
+    {
+      "id": "coreutils.paste.zip",
+      "binary": "paste",
+      "package": "coreutils",
+      "category": "join",
+      "algebraic_op": "ZipStreams",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "left",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          },
+          {
+            "name": "right",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": false,
+        "preserves_sort_order": false,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "paste -d'\\t' {{left}} {{right}}"
+    },
+    {
+      "id": "coreutils.join.inner",
+      "binary": "join",
+      "package": "coreutils",
+      "category": "join",
+      "algebraic_op": "InnerJoin",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "left",
+            "mode": "process_sub",
+            "delimiter": "tab"
+          },
+          {
+            "name": "right",
+            "mode": "process_sub",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": true,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "join -t$'\\t' -1 {{left_col}} -2 {{right_col}} {{left}} {{right}}"
+    },
+    {
+      "id": "coreutils.sort.standard",
+      "binary": "sort",
+      "package": "coreutils",
+      "category": "order",
+      "algebraic_op": "Sort",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N log N)",
+        "memory": "O(N)",
+        "spawn_cost_weight": 5
+      },
+      "template": "sort -t$'\\t' -k{{col}},{{col}}{{flags}}"
+    },
+    {
+      "id": "coreutils.uniq.count",
+      "binary": "uniq",
+      "package": "coreutils",
+      "category": "reduce",
+      "algebraic_op": "CountAdjacent",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": true,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "uniq -c | awk '{print $2 \"\\t\" $1}'"
+    },
+    {
+      "id": "coreutils.comm.diff_left",
+      "binary": "comm",
+      "package": "coreutils",
+      "category": "set_op",
+      "algebraic_op": "SetDifferenceLeft",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "left",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          },
+          {
+            "name": "right",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": true,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "comm -23 {{left}} {{right}}"
+    },
+    {
+      "id": "coreutils.comm.intersect",
+      "binary": "comm",
+      "package": "coreutils",
+      "category": "set_op",
+      "algebraic_op": "SetIntersect",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "left",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          },
+          {
+            "name": "right",
+            "mode": "process_sub",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": true,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "comm -12 {{left}} {{right}}"
+    },
+    {
+      "id": "coreutils.tsort.topo",
+      "binary": "tsort",
+      "package": "coreutils",
+      "category": "order",
+      "algebraic_op": "TopologicalSort",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": false,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(N)",
+        "spawn_cost_weight": 2
+      },
+      "template": "tsort"
+    },
+    {
+      "id": "coreutils.wc.lines",
+      "binary": "wc",
+      "package": "coreutils",
+      "category": "reduce",
+      "algebraic_op": "CountRecords",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": false,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "wc -l"
+    },
+    {
+      "id": "coreutils.head.take",
+      "binary": "head",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "TakeFirst",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(1)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "head -n {{count}}"
+    },
+    {
+      "id": "coreutils.tail.skip_header",
+      "binary": "tail",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "SkipFirst",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "tail -n +{{start_line}}"
+    },
+    {
+      "id": "coreutils.tee.tap",
+      "binary": "tee",
+      "package": "coreutils",
+      "category": "system",
+      "algebraic_op": "TapStream",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "raw_bytes"
+          }
+        ],
+        "output_delimiter": "raw_bytes",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 1
+      },
+      "template": "tee {{tap_path}}"
+    },
+    {
+      "id": "findutils.find.walk",
+      "binary": "find",
+      "package": "findutils",
+      "category": "ingest",
+      "algebraic_op": "WalkDirectory",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "root",
+            "mode": "file_arg",
+            "delimiter": "null"
+          }
+        ],
+        "output_delimiter": "null",
+        "requires_sorted_input": false,
+        "preserves_sort_order": false,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 3
+      },
+      "template": "find {{root}} -type f -name '{{glob}}' -print0"
+    },
+    {
+      "id": "findutils.xargs.parallel",
+      "binary": "xargs",
+      "package": "findutils",
+      "category": "system",
+      "algebraic_op": "ParallelMap",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "items",
+            "mode": "stdin",
+            "delimiter": "null"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": false,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "xargs -0 -P{{workers}} -n1 {{command}}"
+    },
+    {
+      "id": "coreutils.sha256sum.hash",
+      "binary": "sha256sum",
+      "package": "coreutils",
+      "category": "format",
+      "algebraic_op": "HashFile",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "file",
+            "mode": "file_arg",
+            "delimiter": "raw_bytes"
+          }
+        ],
+        "output_delimiter": "tab",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "sha256sum"
+    },
+    {
+      "id": "utillinux.column.table",
+      "binary": "column",
+      "package": "bsdmainutils",
+      "category": "format",
+      "algebraic_op": "FormatTable",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "tab"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": false
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(N)",
+        "spawn_cost_weight": 2
+      },
+      "template": "column -t -s$'\\t'"
+    },
+    {
+      "id": "bc.calc.eval",
+      "binary": "bc",
+      "package": "bc",
+      "category": "format",
+      "algebraic_op": "EvalMath",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "newline"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "bc -l"
+    },
+    {
+      "id": "coreutils.strings.extract",
+      "binary": "strings",
+      "package": "binutils",
+      "category": "ingest",
+      "algebraic_op": "ExtractPrintableStrings",
+      "io_contract": {
+        "inputs": [
+          {
+            "name": "stream",
+            "mode": "stdin",
+            "delimiter": "raw_bytes"
+          }
+        ],
+        "output_delimiter": "newline",
+        "requires_sorted_input": false,
+        "preserves_sort_order": true,
+        "stateless_row": true
+      },
+      "complexity": {
+        "time": "O(N)",
+        "memory": "O(1)",
+        "spawn_cost_weight": 2
+      },
+      "template": "strings -n {{min_len}}"
+    }
+  ]
+}

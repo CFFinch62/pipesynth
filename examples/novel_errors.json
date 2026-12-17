@@ -1,0 +1,18 @@
+{
+  "name": "novel_errors",
+  "root": "ranked",
+  "nodes": [
+    {"id": "today", "op": "SourceFile", "params": {"path": "today.log"}},
+    {"id": "baseline", "op": "SourceFile", "params": {"path": "baseline.log"}},
+    {"id": "today_codes", "op": "ExtractMatches", "inputs": ["today"], "params": {"pattern": "ERR_[0-9]+"}},
+    {"id": "today_set", "op": "Sort", "inputs": ["today_codes"], "params": {"unique": true}},
+    {"id": "baseline_codes", "op": "ExtractMatches", "inputs": ["baseline"], "params": {"pattern": "ERR_[0-9]+"}},
+    {"id": "baseline_set", "op": "Sort", "inputs": ["baseline_codes"], "params": {"unique": true}},
+    {"id": "novel", "op": "SetDifferenceLeft", "inputs": ["today_set", "baseline_set"]},
+    {"id": "occurrences", "op": "ExtractMatches", "inputs": ["today"], "params": {"pattern": "ERR_[0-9]+"}},
+    {"id": "novel_occurrences", "op": "FilterBySet", "inputs": ["occurrences", "novel"]},
+    {"id": "grouped", "op": "Sort", "inputs": ["novel_occurrences"]},
+    {"id": "counts", "op": "CountAdjacent", "inputs": ["grouped"]},
+    {"id": "ranked", "op": "Sort", "inputs": ["counts"], "params": {"col": 2, "numeric": true, "desc": true}}
+  ]
+}

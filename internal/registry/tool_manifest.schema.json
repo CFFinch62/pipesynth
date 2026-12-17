@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PipeSynthToolManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "binary", "package", "category", "algebraic_op", "dsl_name", "description", "params", "io_contract", "complexity", "ok_exit_codes", "argv"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "description": "Unique identifier, e.g. 'coreutils.comm.diff_left'" },
+    "binary": { "type": "string", "minLength": 1, "description": "Executable to run" },
+    "extra_binaries": { "type": "array", "items": { "type": "string" }, "description": "Other executables this one runs, for the dependency list" },
+    "package": { "type": "string", "description": "System package that provides the tool, or 'custom'" },
+    "category": { "$ref": "#/$defs/category" },
+    "algebraic_op": { "type": "string", "minLength": 1, "description": "Operator name used in DAG files; unique" },
+    "dsl_name": { "type": "string", "minLength": 1, "description": "Function name used in the DSL; unique" },
+    "description": { "type": "string" },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "type"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^\\w+$" },
+          "type": { "$ref": "#/$defs/param_type" },
+          "required": { "type": "boolean" },
+          "default": { "description": "Used when the parameter is absent" },
+          "min": { "type": "integer", "description": "Lowest allowed int; 1 if absent" },
+          "enum": { "type": "array", "items": { "type": "string" }, "description": "Allowed values for type enum" }
+        }
+      }
+    },
+    "io_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputs", "output_delimiter", "output_order", "stateless_row"],
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "description": "Upstream streams in order. Only the first can use stdin.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "mode", "delimiter"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^\\w+$" },
+              "mode": { "$ref": "#/$defs/input_mode" },
+              "delimiter": { "$ref": "#/$defs/delimiter" },
+              "requires_order": {
+                "type": "string",
+                "pattern": "^(line|grouped|param:\\w+)$",
+                "description": "line: sorted by whole line. grouped: identical lines are adjacent. param:NAME: sorted ascending by the column held in parameter NAME."
+              }
+            }
+          }
+        },
+        "output_delimiter": { "description": "from_param takes the value of the 'delimiter' parameter; from_input copies the first input", "anyOf": [{ "$ref": "#/$defs/delimiter" }, { "enum": ["from_param", "from_input"] }] },
+        "output_order": { "$ref": "#/$defs/output_order" },
+        "stateless_row": { "type": "boolean", "description": "True if rows can be processed independently in parallel" }
+      }
+    },
+    "complexity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "time": { "enum": ["O(N)", "O(N log N)", "O(1)"] },
+        "memory": { "enum": ["O(1)", "O(K)", "O(N)"] },
+        "spawn_cost_weight": { "type": "integer", "minimum": 1, "maximum": 10 }
+      }
+    },
+    "ok_exit_codes": { "type": "array", "items": { "type": "integer" }, "contains": { "const": 0 }, "description": "Exit codes that mean success, e.g. [0, 1] for grep" },
+    "closes_early": { "type": "boolean", "description": "The tool may stop reading before end of input, so upstream SIGPIPE is expected" },
+    "stderr_is_failure": { "type": "boolean", "description": "The tool reports errors only on stderr, so any stderr output is a failure" },
+    "argv": {
+      "type": "array",
+      "description": "Arguments after the binary, one per word. {{name}} inserts a parameter, {{name|format}} a formatted one and {{in:NAME}} the path of a stream_arg input. The emitter does all shell quoting.",
+      "items": {
+        "anyOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["if", "args"],
+            "properties": {
+              "if": { "type": "string", "description": "Parameter that must be set and not false" },
+              "args": { "type": "array", "items": { "type": "string" } },
+              "else": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "category": { "enum": ["ingest", "filter", "project", "order", "reduce", "join", "set_op", "format", "system"] },
+    "delimiter": { "enum": ["newline", "tab", "null", "raw_bytes"] },
+    "input_mode": { "enum": ["stdin", "stream_arg"] },
+    "param_type": { "enum": ["string", "regex", "awk", "char", "path", "int", "bool", "columns", "column_list", "enum", "command", "workers"] },
+    "output_order": { "enum": ["none", "preserve", "line", "first_column", "sort_params", "asserted"] }
+  }
+}

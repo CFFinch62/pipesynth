@@ -1,0 +1,223 @@
+package registry
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"pipesynth/internal/shell"
+)
+
+var (
+	columnsRE    = regexp.MustCompile(`^([1-9]\d*(-([1-9]\d*)?)?|-[1-9]\d*)(,([1-9]\d*(-([1-9]\d*)?)?|-[1-9]\d*))*$`)
+	columnListRE = regexp.MustCompile(`^[1-9]\d*(,[1-9]\d*)*$`)
+)
+
+// Parse checks a JSON value against the declared type and returns it as a
+// string, int, bool or []string.
+func (p *Param) Parse(v any) (any, error) {
+	switch p.Type {
+	case "bool":
+		if b, ok := v.(bool); ok {
+			return b, nil
+		}
+		return nil, errors.New("must be true or false")
+	case "int":
+		return p.parseInt(v)
+	case "workers":
+		if v == "auto" {
+			return "auto", nil
+		}
+		n, err := p.parseInt(v)
+		if err != nil {
+			return nil, errors.New(`must be "auto" or a positive integer`)
+		}
+		return n, nil
+	case "command":
+		return parseCommand(v)
+	}
+
+	s, ok := v.(string)
+	if !ok {
+		return nil, errors.New("must be a string")
+	}
+	if strings.ContainsRune(s, 0) {
+		return nil, errors.New("must not contain a NUL byte")
+	}
+	switch p.Type {
+	case "regex":
+		if s == "" || strings.Contains(s, "\n") {
+			return nil, errors.New("must be a non-empty single-line pattern")
+		}
+		if trailingBackslash(s) {
+			return nil, errors.New("must not end with an unpaired backslash")
+		}
+	case "string":
+		if strings.Contains(s, "\n") || trailingBackslash(s) {
+			return nil, errors.New("must be a single line without an unpaired trailing backslash")
+		}
+	case "awk":
+		if strings.TrimSpace(s) == "" {
+			return nil, errors.New("must not be empty")
+		}
+	case "char":
+		if len(s) != 1 || s == "\n" {
+			return nil, errors.New("must be a single byte other than newline")
+		}
+	case "path":
+		if s == "" {
+			return nil, errors.New("must not be empty")
+		}
+		if s[0] == '-' { // keep tools from reading it as an option or as stdin
+			s = "./" + s
+		}
+	case "columns":
+		if !columnsRE.MatchString(s) {
+			return nil, errors.New(`must be a column selection such as "1,3-5" or "2-"`)
+		}
+	case "column_list":
+		if !columnListRE.MatchString(s) {
+			return nil, errors.New(`must be a list of columns such as "1,3"`)
+		}
+	case "enum":
+		if !slices.Contains(p.Enum, s) {
+			return nil, fmt.Errorf("must be one of %s", strings.Join(p.Enum, ", "))
+		}
+	}
+	return s, nil
+}
+
+func (p *Param) parseInt(v any) (any, error) {
+	f, ok := v.(float64) // encoding/json decodes every number as float64
+	if !ok || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
+		return nil, errors.New("must be an integer")
+	}
+	n, lowest := int(f), 1
+	if p.Min != nil {
+		lowest = *p.Min
+	}
+	if n < lowest {
+		return nil, fmt.Errorf("must be at least %d", lowest)
+	}
+	return n, nil
+}
+
+func parseCommand(v any) (any, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return nil, errors.New(`must be a non-empty list of words such as ["gzip", "-k"]`)
+	}
+	words := make([]string, len(list))
+	for i, item := range list {
+		s, ok := item.(string)
+		if !ok || strings.ContainsRune(s, 0) || (i == 0 && s == "") {
+			return nil, errors.New("must contain only strings without NUL bytes")
+		}
+		words[i] = s
+	}
+	return words, nil
+}
+
+// Command renders the manifest as shell words. params must already be parsed,
+// and inputs maps each stream_arg input to a ready-quoted shell word.
+func (m *Manifest) Command(params map[string]any, inputs map[string]string) []string {
+	words := []string{shell.Quote(m.Binary)}
+	for _, a := range m.Argv {
+		texts := []string{a.Text}
+		if a.If != "" {
+			texts = a.Else
+			if v, set := params[a.If]; set && v != false {
+				texts = a.Args
+			}
+		}
+		for _, text := range texts {
+			words = append(words, m.word(text, params, inputs)...)
+		}
+	}
+	return words
+}
+
+func (m *Manifest) word(text string, params map[string]any, inputs map[string]string) []string {
+	if match := Placeholder.FindStringSubmatch(text); match != nil && match[0] == text {
+		if in, ok := strings.CutPrefix(match[1], "in:"); ok {
+			return []string{inputs[in]}
+		}
+		switch v := params[match[1]].(type) {
+		case []string:
+			quoted := make([]string, len(v))
+			for i, w := range v {
+				quoted[i] = shell.Quote(w)
+			}
+			return quoted
+		case string:
+			if v == "auto" && m.Param(match[1]).Type == "workers" {
+				return []string{`"$(nproc)"`}
+			}
+		}
+	}
+	return []string{shell.Quote(Placeholder.ReplaceAllStringFunc(text, func(s string) string {
+		match := Placeholder.FindStringSubmatch(s)
+		return format(params[match[1]], match[2])
+	}))}
+}
+
+func format(v any, how string) string {
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Sprint(v)
+	}
+	switch how {
+	case "sed": // the s/// delimiter must not end the expression early
+		return escapeSlashes(s)
+	case "awk": // "1,3" becomes $1 OFS $3, usable both as output and as a key
+		return "$" + strings.ReplaceAll(s, ",", " OFS $")
+	case "awkfs": // a lone space or backslash is special to awk's FS
+		switch s {
+		case " ":
+			return "[ ]"
+		case `\`:
+			return `[\\\\]`
+		}
+	}
+	return s
+}
+
+func escapeSlashes(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && i+1 < len(s):
+			b.WriteByte(s[i])
+			i++
+		case s[i] == '/':
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func trailingBackslash(s string) bool {
+	n := len(s) - len(strings.TrimRight(s, `\`))
+	return n%2 == 1
+}
+
+// TypeLabel describes the parameter for help output.
+func (p *Param) TypeLabel() string {
+	label := p.Name + ":" + p.Type
+	switch d := p.Default.(type) {
+	case nil:
+		if !p.Required {
+			label += "?"
+		}
+	case string:
+		label += "=" + strconv.Quote(d)
+	default:
+		label += "=" + fmt.Sprint(d)
+	}
+	return label
+}

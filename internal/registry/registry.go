@@ -1,0 +1,274 @@
+// Package registry loads the tool manifests that describe every operator.
+package registry
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+)
+
+//go:embed manifests.json
+var coreManifests []byte
+
+// Manifest describes one operator. tool_manifest.schema.json documents the format.
+type Manifest struct {
+	ID              string     `json:"id"`
+	Binary          string     `json:"binary"`
+	ExtraBinaries   []string   `json:"extra_binaries,omitempty"`
+	Package         string     `json:"package"`
+	Category        string     `json:"category"`
+	Op              string     `json:"algebraic_op"`
+	DSLName         string     `json:"dsl_name"`
+	Description     string     `json:"description"`
+	Params          []Param    `json:"params"`
+	IO              IOContract `json:"io_contract"`
+	Complexity      Complexity `json:"complexity"`
+	OKExitCodes     []int      `json:"ok_exit_codes"`
+	ClosesEarly     bool       `json:"closes_early,omitempty"`
+	StderrIsFailure bool       `json:"stderr_is_failure,omitempty"`
+	Argv            []Arg      `json:"argv"`
+}
+
+// Param declares a typed operator parameter.
+type Param struct {
+	Name     string   `json:"name"`
+	Type     string   `json:"type"`
+	Required bool     `json:"required,omitempty"`
+	Default  any      `json:"default,omitempty"`
+	Min      *int     `json:"min,omitempty"`
+	Enum     []string `json:"enum,omitempty"`
+}
+
+// IOContract describes the streams an operator reads and writes.
+type IOContract struct {
+	Inputs       []Input `json:"inputs"`
+	Output       string  `json:"output_delimiter"`
+	OutputOrder  string  `json:"output_order"`
+	StatelessRow bool    `json:"stateless_row"`
+}
+
+// Input is one upstream stream. Order, when set, is the sort order it must have.
+type Input struct {
+	Name      string `json:"name"`
+	Mode      string `json:"mode"`
+	Delimiter string `json:"delimiter"`
+	Order     string `json:"requires_order,omitempty"`
+}
+
+// Complexity is used by the optimizer's cost model.
+type Complexity struct {
+	Time      string `json:"time"`
+	Memory    string `json:"memory"`
+	SpawnCost int    `json:"spawn_cost_weight"`
+}
+
+// Arg is one command word, or a group of words that depends on a parameter.
+// In JSON it is either a string or {"if": param, "args": [...], "else": [...]}.
+type Arg struct {
+	Text string
+	If   string
+	Args []string
+	Else []string
+}
+
+func (a *Arg) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &a.Text)
+	}
+	var c struct {
+		If   string   `json:"if"`
+		Args []string `json:"args"`
+		Else []string `json:"else"`
+	}
+	if err := decodeStrict(b, &c); err != nil {
+		return err
+	}
+	if c.If == "" {
+		return errors.New(`conditional argument needs "if"`)
+	}
+	a.If, a.Args, a.Else = c.If, c.Args, c.Else
+	return nil
+}
+
+// Placeholder matches {{name}} and {{name|format}} in an argument. The name is
+// a parameter, or in:NAME for the path of a stream_arg input.
+var Placeholder = regexp.MustCompile(`\{\{((?:in:)?\w+)(?:\|(\w+))?\}\}`)
+
+var (
+	categories = []string{"ingest", "filter", "project", "order", "reduce", "join", "set_op", "format", "system"}
+	delimiters = []string{"newline", "tab", "null", "raw_bytes"}
+	inputModes = []string{"stdin", "stream_arg"}
+	paramTypes = []string{"string", "regex", "awk", "char", "path", "int", "bool", "columns", "column_list", "enum", "command", "workers"}
+	orderSpec  = regexp.MustCompile(`^(line|grouped|param:\w+)$`)
+	outOrders  = []string{"none", "preserve", "line", "first_column", "sort_params", "asserted"}
+	formats    = map[string][]string{"sed": {"regex", "string"}, "awk": {"column_list"}, "awkfs": {"char"}}
+)
+
+// Registry indexes manifests by operator name.
+type Registry struct{ byOp map[string]*Manifest }
+
+// Core returns the built-in registry.
+func Core() (*Registry, error) { return Load(coreManifests) }
+
+// Load parses and checks a manifest file.
+func Load(data []byte) (*Registry, error) {
+	var file struct {
+		Version   string      `json:"version"`
+		Manifests []*Manifest `json:"manifests"`
+	}
+	if err := decodeStrict(data, &file); err != nil {
+		return nil, fmt.Errorf("manifests: %w", err)
+	}
+	r := &Registry{byOp: map[string]*Manifest{}}
+	ids, dsl := map[string]bool{}, map[string]bool{}
+	var errs []error
+	for _, m := range file.Manifests {
+		if err := m.check(); err != nil {
+			errs = append(errs, fmt.Errorf("manifest %q: %w", m.ID, err))
+		}
+		if ids[m.ID] || dsl[m.DSLName] || r.byOp[m.Op] != nil {
+			errs = append(errs, fmt.Errorf("manifest %q: duplicate id, dsl_name or algebraic_op", m.ID))
+		}
+		ids[m.ID], dsl[m.DSLName], r.byOp[m.Op] = true, true, m
+	}
+	return r, errors.Join(errs...)
+}
+
+// Lookup returns the manifest for an operator, or nil.
+func (r *Registry) Lookup(op string) *Manifest { return r.byOp[op] }
+
+// All returns every manifest sorted by operator name.
+func (r *Registry) All() []*Manifest {
+	all := make([]*Manifest, 0, len(r.byOp))
+	for _, m := range r.byOp {
+		all = append(all, m)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Op < all[j].Op })
+	return all
+}
+
+// Param returns the named parameter declaration, or nil.
+func (m *Manifest) Param(name string) *Param {
+	for i := range m.Params {
+		if m.Params[i].Name == name {
+			return &m.Params[i]
+		}
+	}
+	return nil
+}
+
+func (m *Manifest) check() error {
+	var errs []error
+	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+
+	if m.ID == "" || m.Binary == "" || m.Op == "" || m.DSLName == "" {
+		fail("id, binary, algebraic_op and dsl_name are required")
+	}
+	if !slices.Contains(categories, m.Category) {
+		fail("unknown category %q", m.Category)
+	}
+	if !slices.Contains(m.OKExitCodes, 0) {
+		fail("ok_exit_codes must include 0")
+	}
+	if !slices.Contains(outOrders, m.IO.OutputOrder) {
+		fail("unknown output_order %q", m.IO.OutputOrder)
+	}
+	if m.IO.Output == "from_param" {
+		if m.Param("delimiter") == nil {
+			fail("output_delimiter from_param needs a delimiter parameter")
+		}
+	} else if m.IO.Output == "from_input" {
+		if len(m.IO.Inputs) == 0 {
+			fail("output_delimiter from_input needs an input")
+		}
+	} else if !slices.Contains(delimiters, m.IO.Output) {
+		fail("unknown output_delimiter %q", m.IO.Output)
+	}
+	for _, p := range m.Params {
+		if !slices.Contains(paramTypes, p.Type) {
+			fail("parameter %q has unknown type %q", p.Name, p.Type)
+			continue
+		}
+		if p.Default != nil {
+			if _, err := p.Parse(p.Default); err != nil {
+				fail("default of parameter %q: %v", p.Name, err)
+			}
+		}
+	}
+
+	streamArgs := map[string]bool{}
+	for i, in := range m.IO.Inputs {
+		if !slices.Contains(inputModes, in.Mode) || !slices.Contains(delimiters, in.Delimiter) {
+			fail("input %q has an unknown mode or delimiter", in.Name)
+		}
+		if in.Mode == "stdin" && i != 0 {
+			fail("only the first input can be stdin")
+		}
+		if in.Mode == "stream_arg" {
+			streamArgs["in:"+in.Name] = false
+		}
+		if in.Order != "" {
+			if !orderSpec.MatchString(in.Order) {
+				fail("input %q has invalid requires_order %q", in.Name, in.Order)
+			} else if p, ok := strings.CutPrefix(in.Order, "param:"); ok && m.Param(p) == nil {
+				fail("input %q is ordered by unknown parameter %q", in.Name, p)
+			}
+		}
+	}
+	for _, a := range m.Argv {
+		if a.If != "" && m.Param(a.If) == nil {
+			fail("argv condition on unknown parameter %q", a.If)
+		}
+		for _, text := range slices.Concat([]string{a.Text}, a.Args, a.Else) {
+			for _, match := range Placeholder.FindAllStringSubmatch(text, -1) {
+				name, format := match[1], match[2]
+				if strings.HasPrefix(name, "in:") {
+					if _, ok := streamArgs[name]; !ok {
+						fail("argv uses unknown input %q", name)
+					}
+					streamArgs[name] = true
+					continue
+				}
+				p := m.Param(name)
+				if p == nil {
+					fail("argv uses unknown parameter %q", name)
+					continue
+				}
+				if !p.Required && p.Default == nil && a.If != name {
+					fail("argv uses optional parameter %q without checking it is set", name)
+				}
+				if format != "" && !slices.Contains(formats[format], p.Type) {
+					fail("format %q does not apply to parameter %q", format, name)
+				}
+				if (p.Type == "command" || p.Type == "workers") && text != match[0] {
+					fail("parameter %q must be a whole argument", name)
+				}
+			}
+		}
+	}
+	for name, used := range streamArgs {
+		if !used {
+			fail("argv never uses %q", name)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func decodeStrict(data []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("unexpected data after JSON value")
+	}
+	return nil
+}
