@@ -1385,7 +1385,7 @@ $("probe-all").addEventListener("click", probeAll);
 $("run-all").addEventListener("click", runAll);
 $("copy-command").addEventListener("click", copyCommand);
 $("new").addEventListener("click", () => leave(""));
-$("brand").addEventListener("click", () => $("about").showModal());
+for (const id of ["brand", "about-button"]) $(id).addEventListener("click", () => $("about").showModal());
 $("open").addEventListener("click", openProgram);
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
