@@ -21,7 +21,7 @@ AI agents implementing or extending this system MUST enforce these architectural
 | **Data Structures** | Line-delimited records, TSV/CSV streams, logs, raw binary/hex streams, filesystem trees, key-value telemetry. | Deeply nested recursive graphs, arbitrary DOM/AST trees, cyclic in-memory object graphs. |
 | **State & Memory** | Stateless row-by-row filters, sliding windows, external-memory sorting/joining (GBs processed in MBs of RAM). | Low-latency random-access mutations (e.g., OLTP cell updates in a live database). |
 | **Execution Model** | Batch ETL pipelines, log/sensor analytics, build/asset automation, CLI workers, modular data-crunching sub-tasks. | Interactive 60fps GUIs, complex bidirectional network state machines (WebSockets, game loops). |
-| **Latency Profile** | Stream processing where throughput dominates; sub-second batch jobs; persistent Unix socket mode for micro-jobs. | Sub-millisecond synchronous function calls where `fork()/exec()` (~0.5–1ms) is unacceptable without daemon mode. |
+| **Latency Profile** | Stream processing where throughput dominates; sub-second batch jobs; persistent Unix socket mode for micro-jobs. | Sub-millisecond synchronous function calls. Every run starts bash and the pipeline's tools, about 5 ms for a small pipeline, with or without the daemon. |
 
 ---
 
@@ -281,10 +281,14 @@ void ps_free_buffer(uint8_t* buf);
 void ps_free_str(char* str);
 ```
 
+Built by `go build -buildmode=c-shared ./cmd/libpipesynth`, with the header in `cmd/libpipesynth/pipesynth.h`. A `.ps` or `.json` path is compiled on each call, which took about 0.6 ms of a 5 ms run in testing; pass a compiled script to skip that. A process that inherited the library through `fork()` gets an error instead of hanging in the Go runtime. The Python binding is `bindings/python/pipesynth.py` (ctypes). Node has no built-in FFI, so its binding uses the daemon (8.3) instead.
+
 ### 8.3 Interface 3: Local Unix Domain Socket Daemon (`pipesynthd`)
-For host applications executing thousands of small micro-tasks per second where `fork()/exec()` overhead is undesirable:
-* **Transport:** Unix Domain Socket (`/tmp/pipesynth.sock`) or Windows Named Pipe.
-* **Framing Protocol:** Minimal binary header (`[4-byte magic "PSYN"][2-byte pipeline_id][4-byte payload_len][payload_bytes]`) $\rightarrow$ response (`[4-byte status_code][4-byte out_len][out_bytes]`).
+`pipesynthd 1=top.ps 2=clean.ps` compiles each pipeline once and serves it under its id. It cannot avoid `fork()/exec()`, as first planned: a pipeline is made of programs, so every request still starts them. What it saves is compiling on each call and loading the Go runtime into the host. It also lets languages without a convenient C FFI, such as Node, run pipelines using only their standard library.
+* **Transport:** a Unix domain socket at `$XDG_RUNTIME_DIR/pipesynth.sock` that only its owner can use. `/tmp/pipesynth.sock` was rejected because `/tmp` is shared, so another user could take the name first. Windows named pipes are not implemented.
+* **Framing (big-endian):** request `[4-byte magic "PSYN"][2-byte pipeline_id][4-byte payload_len][payload_bytes]` $\rightarrow$ response `[4-byte signed status][4-byte out_len][out_bytes]`. Status 0 means success. Otherwise the body is the error message, and the status is the pipeline's exit status, or -1 if it did not run, as for an unknown id or a payload over the limit. A connection carries any number of requests, answered in order. Only a request without the magic closes it.
+* **Limits:** `-jobs` (default: the number of CPUs), `-max-input` and `-max-output` (16 MiB each) keep memory bounded. SIGINT or SIGTERM lets requests in progress finish, then removes the socket.
+* **Clients:** `pipesynth.Client` in the Python binding, and `bindings/node/pipesynth.ts`, which needs only Node's own modules.
 
 ### 8.4 Interface 4: Bundle Exporter (`-bundle`)
 `pipesynth build app.ps -tools tools -bundle dist/app.tar.gz` writes an archive with one directory, `app/`:
@@ -323,10 +327,10 @@ Building the same program twice gives identical bytes. The build fails if a cust
 
 ### Phase 4: Host Integration APIs & Bundle Exporter
 * **Deliverables:**
-  * Implement `libpipesynth.so` C ABI wrapper (`ps_run_file`, `ps_run_buffer`) with Python `ctypes` and Node/TypeScript FFI examples.
-  * Implement `pipesynthd` Unix Domain Socket server with binary framing protocol.
+  * (Done) Implement `libpipesynth.so` C ABI wrapper (`ps_run_file`, `ps_run_buffer`) with a Python `ctypes` binding. (Open) A Node/TypeScript example through the library needs a third-party FFI package; Node uses the daemon until that is decided.
+  * (Done) Implement `pipesynthd` Unix Domain Socket server with binary framing protocol (Section 8.3), with Python and Node clients.
   * (Done) Implement the `-bundle` dependency tracer and archive packager (Section 8.4).
-* **Acceptance Criteria:** External Python and TypeScript host scripts can invoke a compiled PipeSynth pipeline via both `libpipesynth.so` and `/tmp/pipesynth.sock` and verify output parity.
+* **Acceptance Criteria:** External Python and TypeScript host scripts can invoke a compiled PipeSynth pipeline via both `libpipesynth.so` and the daemon's socket and verify output parity. `bindings/hosts_test.go` checks Python through both and Node through the socket against the runner's output.
 
 ### Phase 5: Visual Workbench & Live Pipe Tap IDE
 * **Deliverables:**

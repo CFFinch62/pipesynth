@@ -1,10 +1,10 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is the Phase 4 bundle.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is most of Phase 4: bundles, the C library, Python bindings and the socket server.
 
 ## Use
 
-Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux. The tests also need a C compiler and Python 3.
+Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux. The tests also need a C compiler and Python 3, and use Node 22.18 or later if it is installed.
 
 ```sh
 go build -o pipesynth ./cmd/pipesynth
@@ -65,6 +65,42 @@ tar -xzf visits.tar.gz && ./visits/run.sh
 
 The archive holds the script, the custom tools it uses and `bundle.json`, which describes the inputs and requirements. It needs no `PATH` setup. The target still needs bash and the GNU tools, and the script names any that are missing before it starts. Compile C tools with `-static` if the target may have different libraries.
 
+## Call it from another program
+
+Programs in other languages can run pipelines without writing scripts to disk, in two ways. Both take a `.ps` or `.json` program, or a compiled script such as a bundle's `run.sh`.
+
+**The C library** runs pipelines inside the host process. The interface is in [cmd/libpipesynth/pipesynth.h](cmd/libpipesynth/pipesynth.h), and [bindings/python/pipesynth.py](bindings/python/pipesynth.py) wraps it for Python:
+
+```sh
+go build -buildmode=c-shared -o libpipesynth.so ./cmd/libpipesynth
+```
+
+```python
+import pipesynth                                # with PIPESYNTH_LIB=./libpipesynth.so
+top = pipesynth.run("top.ps", b"b\na\n")        # bytes in, bytes out
+pipesynth.run_file("top.ps", "in.tsv", "out.tsv")
+```
+
+**`pipesynthd`** compiles pipelines once and serves them over a Unix socket that only you can use. Node and any other language with sockets can talk to it:
+
+```sh
+go build -o pipesynthd ./cmd/pipesynthd
+./pipesynthd 1=top.ps 2=clean.ps                # socket: $XDG_RUNTIME_DIR/pipesynth.sock
+```
+
+```python
+with pipesynth.Client() as client:
+    top = client.run(1, b"b\na\n")
+```
+
+```ts
+import { Client } from "./bindings/node/pipesynth.ts";
+const client = await Client.connect();
+const top = await client.run(1, "b\na\n");
+```
+
+Each request still starts bash and the pipeline's tools, so a small pipeline takes a few milliseconds either way. Failures raise `PipelineError` with the exit status and the first part of stderr. `pipesynthd -h` lists its limits on parallel jobs and on input and output size. The framing is in section 8.3 of the plan.
+
 ## Layout
 
 | Path | Purpose |
@@ -77,6 +113,12 @@ The archive holds the script, the custom tools it uses and `bundle.json`, which 
 | `internal/emit` | Bash script generation |
 | `internal/shell` | Shell quoting |
 | `internal/bundle` | Archives that carry a script and its custom tools |
+| `internal/program` | Loading a program or a JSON graph |
+| `internal/runner` | Running a pipeline for a host program |
+| `internal/daemon` | The `pipesynthd` server and its framing |
+| `cmd/libpipesynth` | The C library and its header |
+| `cmd/pipesynthd` | The socket server |
+| `bindings` | Python and Node bindings, and a test that they agree |
 | `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
 | `prototype` | The original Python prototype, kept for reference |
 
