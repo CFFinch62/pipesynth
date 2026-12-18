@@ -335,7 +335,11 @@ Building the same program twice gives identical bytes. The build fails if a cust
 ### Phase 5: Visual Workbench & Live Pipe Tap IDE
 * **Deliverables:**
   * Build lightweight cross-platform workbench (web/desktop) with synchronized DSL editor and DAG node canvas.
+    * (Done) `pipesynth workbench` serves a page on 127.0.0.1, written with Go's standard library and plain JavaScript, so it needs no build step. The editor highlights, completes function names and marks errors as you type; the graph follows the last version that compiled, and clicking a node shows its line.
+    * (Open) Editing in the graph: adding, removing and rewiring stages, written back to the text. This needs a printer from graphs to programs.
   * Implement interactive edge-clicking `tee` probe inspection and Gap Builder Wizard UI.
+    * (Done) Clicking a pipe runs the program, unoptimized, up to that pipe's source and shows what Section 7 lists. Instead of inserting `tee` into the whole pipeline, a probe cuts the graph at that node (`dag.Graph.Upto`), so a later stage that stops early does not hide records. Copies that `tee` stages would save go to a temporary directory, and probes stop after a time limit.
+    * (Open) The Gap Builder Wizard.
 * **Acceptance Criteria:** User can load a sample dataset, wire/edit a 5-stage pipeline, inspect live intermediate rows at any pipe junction, scaffold a custom C99 filter for a gap, and export a standalone script.
 
 ---

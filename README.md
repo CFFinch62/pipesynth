@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is most of Phase 4: bundles, the C library, Python bindings and the socket server.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is most of Phase 4: bundles, the C library, Python bindings and the socket server. Phase 5 has begun with the workbench.
 
 ## Use
 
@@ -31,6 +31,16 @@ The compiler rejects unknown or badly typed parameters, unused streams, and inpu
 File names travel as NUL-terminated records, and the compiler converts them to lines and back as stages need. A newline inside a name shows up as a NUL byte in line output, so the name stays one record.
 
 A script exits non-zero if any stage fails, but it may have printed partial output by then, so check the exit status.
+
+## Workbench
+
+```sh
+./pipesynth workbench program.ps     # prints an address to open in a browser
+```
+
+The workbench shows the program beside its graph and checks it as you type. Click any pipe in the graph to run the program up to that point on the sample input and see the first 25 records, with tabs and record ends marked, and how many records and bytes came through. **Count every pipe** labels each pipe with its count. Probes run the program as written, before optimization, and save nothing: copies that `tee` would write go to a temporary directory. Files the program reads are found in the directory where the workbench started.
+
+**Save** writes the program; **Export script** writes the optimized script. The page is served on 127.0.0.1 only, and its address includes a secret token, because the workbench runs commands.
 
 ## Optimization
 
@@ -116,6 +126,7 @@ Each request still starts bash and the pipeline's tools, so a small pipeline tak
 | `internal/program` | Loading a program or a JSON graph |
 | `internal/runner` | Running a pipeline for a host program |
 | `internal/daemon` | The `pipesynthd` server and its framing |
+| `internal/workbench` | The workbench server and its page |
 | `cmd/libpipesynth` | The C library and its header |
 | `cmd/pipesynthd` | The socket server |
 | `bindings` | Python and Node bindings, and a test that they agree |
