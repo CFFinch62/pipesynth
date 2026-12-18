@@ -1,15 +1,21 @@
-"""Run PipeSynth pipelines from Python through libpipesynth.so.
+"""Run PipeSynth pipelines from Python, through libpipesynth.so or pipesynthd.
 
     import pipesynth
     top = pipesynth.run("top.ps", b"b\\na\\n")          # bytes in, bytes out
     pipesynth.run_file("top.ps", "in.tsv", "out.tsv")
 
+    with pipesynth.Client() as client:                 # pipesynthd 1=top.ps
+        top = client.run(1, b"b\\na\\n")
+
 The library is loaded on first use from $PIPESYNTH_LIB, or else found like any
 other shared library. Calls release the GIL, so threads run pipelines in parallel.
+A Client runs one request at a time; give each thread its own.
 """
 
 import ctypes
 import os
+import socket
+import struct
 import threading
 from dataclasses import dataclass
 
@@ -88,3 +94,63 @@ def run_file(pipeline, input_path=None, output_path=None):
     result = lib.ps_run_file(os.fsencode(pipeline), *paths)
     _check(lib, result)
     return Stats(result.bytes_in, result.bytes_out, result.elapsed_ms)
+
+
+_REQUEST = struct.Struct(">4sHI")  # magic, pipeline id, payload length
+_RESPONSE = struct.Struct(">iI")  # status, body length
+
+
+class Client:
+    """A connection to pipesynthd, by default at $XDG_RUNTIME_DIR/pipesynth.sock."""
+
+    def __init__(self, path=None):
+        if path is None:
+            runtime = os.environ.get("XDG_RUNTIME_DIR")
+            if not runtime:
+                raise ValueError("XDG_RUNTIME_DIR is not set; give the socket path")
+            path = os.path.join(runtime, "pipesynth.sock")
+        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self._sock.connect(path)
+        except BaseException:
+            self._sock.close()
+            raise
+        self._lock = threading.Lock()
+
+    def run(self, pipeline_id, data=b""):
+        """Run the pipeline with this id on bytes and return its output."""
+        data = bytes(data)
+        if not 0 <= pipeline_id <= 0xFFFF:
+            raise ValueError(f"pipeline id {pipeline_id} is not between 0 and 65535")
+        if len(data) > 0xFFFFFFFF:
+            raise ValueError("input is larger than 4 GiB")
+        with self._lock:
+            try:
+                self._sock.sendall(_REQUEST.pack(b"PSYN", pipeline_id, len(data)))
+                self._sock.sendall(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the server refused the request; its answer says why
+            status, size = _RESPONSE.unpack(self._receive(_RESPONSE.size))
+            body = self._receive(size)
+        if status != 0:
+            raise PipelineError(body.decode("utf-8", "replace"), status)
+        return body
+
+    def _receive(self, size):
+        buf = bytearray(size)
+        view, got = memoryview(buf), 0
+        while got < size:
+            n = self._sock.recv_into(view[got:])
+            if n == 0:
+                raise ConnectionError("pipesynthd closed the connection")
+            got += n
+        return bytes(buf)
+
+    def close(self):
+        self._sock.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
