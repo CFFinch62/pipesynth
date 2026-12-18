@@ -337,9 +337,6 @@ func TestConversionKeepsOddNames(t *testing.T) {
 		"by_set":  {`{"id":"s","op":"Sort","inputs":["d"]},{"id":"z","op":"FilterBySet","inputs":["d","s"]}`, "12345"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if name == "set" && commRejectsNUL(t) {
-				t.Skip("this comm wrongly reports sorted lines that contain NUL as unsorted (uutils coreutils 0.10)")
-			}
 			out, errOut, code := run(t, compileNodes(t, dir+c.nodes+","+end), "", odd)
 			if got := strings.ReplaceAll(out, "\n", ""); code != 0 || got != c.want || errOut != "" {
 				t.Errorf("exit %d, read files %q, want %q, stderr %s", code, got, c.want, errOut)

@@ -17,11 +17,49 @@ allow() {
   return "$rc"
 }
 
+# setop ARGS...: comm ARGS, or the same in awk where comm compares lines
+# wrongly. The comm of uutils coreutils 0.10 takes a line's newline as part of
+# the line, so that "a" comes after "a<TAB>b" for it: it calls sorted input
+# unsorted, and misses lines that both files have.
+setop_comm=0
+if printf 'a\na\tb\n' | comm --check-order -12 - /dev/null > /dev/null 2>&1; then
+  setop_comm=1
+fi
+setop() {
+  if [ "$setop_comm" = 1 ]; then
+    comm "$@"
+    return
+  fi
+  # $2 is -12, for lines in both files, or -23, for lines only in the first.
+  awk -v mode="${2#-}" '
+    function fail(msg) { print "comm: " msg > "/dev/stderr"; bad = 1; exit 1 }
+    function nextb(   r) {
+      r = (getline b < B)
+      if (r < 0) fail("cannot read " B)
+      if (r == 0) return 0
+      b = b ""
+      if (hb && b < pb) fail("file 2 is not in sorted order")
+      pb = b; hb = 1
+      return 1
+    }
+    BEGIN { B = ARGV[1]; ARGV[1] = ""; more = nextb() }
+    {
+      a = $0 ""
+      if (NR > 1 && a < pa) fail("file 1 is not in sorted order")
+      pa = a
+      while (more && b < a) more = nextb()
+      if (more && b == a) { if (mode == 12) print a; more = nextb() }
+      else if (mode == 23) print a
+    }
+    END { if (bad) exit 1; while (more) more = nextb() }
+  ' "$4" < "$3"
+}
+
 tmp=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || :; rm -rf -- "$tmp"' EXIT
 
 mkfifo "$tmp/novel" "$tmp/today" "$tmp/baseline"
-{ comm --check-order -23 "$tmp/today" "$tmp/baseline"; } > "$tmp/novel" & p1=$!
+{ setop --check-order -23 "$tmp/today" "$tmp/baseline"; } > "$tmp/novel" & p1=$!
 { allow 1 grep -aoE -e 'ERR_[0-9]+' < today.log | sort -u; } > "$tmp/today" & p2=$!
 { allow 1 grep -aoE -e 'ERR_[0-9]+' < baseline.log | sort -u; } > "$tmp/baseline" & p3=$!
 allow 1,141 grep -aoE -e 'ERR_[0-9]+' < today.log | allow 1 grep -aF -x -f "$tmp/novel" | sort | awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | sort -n -r -t $'\t' -k 2,2

@@ -712,7 +712,7 @@ client.close();</code></pre>
 <h4>A script says <code>illegal option</code> on macOS</h4>
 <p>It ran a tool that came with macOS. <a href="#macos">Install the GNU tools</a> and put them first on <code>PATH</code>.</p>
 <h4><code>comm: file 1 is not in sorted order</code>, although the input is sorted</h4>
-<p>Ubuntu 25.10 and later replace the GNU tools with a rewrite in Rust (uutils). Its <code>comm</code>, in version 0.10, wrongly reports this when a record holds a NUL character, which happens when a set operation such as <code>intersect</code> reads file names that contain a newline. Everything else works with those tools. To avoid it, switch back to the GNU tools, which Ubuntu packages as <code>coreutils-from-gnu</code>.</p>
+<p>Ubuntu 25.10 and later replace the GNU tools with a rewrite in Rust (uutils). Its <code>comm</code>, in version 0.10, compares lines wrongly: it reports sorted input as unsorted, and misses common lines, when one record is the start of the next and a tab or a NUL character follows. Scripts written by PipeSynth 0.6.1 or later test for this when they start and do the set operation with <code>awk</code> instead, so <code>intersect</code> and <code>diff_left</code> give the right answer there. Build a script again if an older PipeSynth wrote it. If you call <code>comm</code> yourself, through <code>exec</code> or a custom tool, switch back to the GNU tools, which Ubuntu packages as <code>coreutils-from-gnu</code>.</p>
 <h4>A custom tool says "not implemented yet"</h4>
 <p>Remove that line from its starter code once the tool works, then build it again.</p>
 <h4>Changes to the program's code made outside the workbench do not appear</h4>

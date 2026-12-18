@@ -82,6 +82,9 @@ func script(g *dag.Graph, extraDeps []string, bundled bool) Script {
 	if e.nostderr {
 		b.WriteString(nostderrFunc)
 	}
+	if e.setop {
+		b.WriteString(setopFunc)
+	}
 	if e.usesTmp {
 		cleanup := `rm -rf -- "$tmp"`
 		if e.jobs > 0 { // a job can be stuck opening a pipe nobody reads
@@ -136,6 +139,48 @@ allow() {
 }
 `
 
+// setopFunc stands in for comm. Its arguments are the ones the manifests of
+// the set operations give: --check-order, -12 or -23, and the two files.
+const setopFunc = `
+# setop ARGS...: comm ARGS, or the same in awk where comm compares lines
+# wrongly. The comm of uutils coreutils 0.10 takes a line's newline as part of
+# the line, so that "a" comes after "a<TAB>b" for it: it calls sorted input
+# unsorted, and misses lines that both files have.
+setop_comm=0
+if printf 'a\na\tb\n' | comm --check-order -12 - /dev/null > /dev/null 2>&1; then
+  setop_comm=1
+fi
+setop() {
+  if [ "$setop_comm" = 1 ]; then
+    comm "$@"
+    return
+  fi
+  # $2 is -12, for lines in both files, or -23, for lines only in the first.
+  awk -v mode="${2#-}" '
+    function fail(msg) { print "comm: " msg > "/dev/stderr"; bad = 1; exit 1 }
+    function nextb(   r) {
+      r = (getline b < B)
+      if (r < 0) fail("cannot read " B)
+      if (r == 0) return 0
+      b = b ""
+      if (hb && b < pb) fail("file 2 is not in sorted order")
+      pb = b; hb = 1
+      return 1
+    }
+    BEGIN { B = ARGV[1]; ARGV[1] = ""; more = nextb() }
+    {
+      a = $0 ""
+      if (NR > 1 && a < pa) fail("file 1 is not in sorted order")
+      pa = a
+      while (more && b < a) more = nextb()
+      if (more && b == a) { if (mode == 12) print a; more = nextb() }
+      else if (mode == 23) print a
+    }
+    END { if (bad) exit 1; while (more) more = nextb() }
+  ' "$4" < "$3"
+}
+`
+
 const nostderrFunc = `
 # nostderr CMD...: run CMD, failing if it writes anything to stderr
 nostderr() {
@@ -158,6 +203,7 @@ type emitter struct {
 	jobs     int
 	allow    bool
 	nostderr bool
+	setop    bool // a set operation, which goes through the setop function
 	usesTmp  bool
 	stdinFD  bool
 	bundled  bool
@@ -415,6 +461,10 @@ func (e *emitter) command(n *dag.Node, words []string) string {
 	}
 	for _, b := range m.ExtraBinaries {
 		e.deps[b] = true
+	}
+	if m.Binary == "comm" && m.Dir == "" && len(words) == 5 && words[1] == "--check-order" {
+		e.setop = true
+		words[0] = "setop"
 	}
 	if slices.Contains(words, `"$(nproc)"`) {
 		e.deps["nproc"] = true
