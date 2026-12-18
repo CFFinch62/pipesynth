@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is most of Phase 4: bundles, the C library, Python bindings and the socket server. Phase 5, the workbench with its Gap Builder, is done.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md), and all five of its phases are done: the compiler and optimizer, starter code for missing tools, bundles, the C library, Python and Node bindings, the socket server, and the workbench with its Gap Builder.
 
 ## Use
 
@@ -150,3 +150,7 @@ go test ./internal/dsl -fuzz FuzzCompile -fuzztime 60s   # look for parser crash
 ```
 
 Every operator in the manifests must have a test that runs it.
+
+## License
+
+MIT; see [LICENSE](LICENSE).
