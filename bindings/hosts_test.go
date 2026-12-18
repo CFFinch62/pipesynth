@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -23,9 +24,10 @@ import (
 const maxInput = 4 << 20
 
 type hostCase struct {
-	ID    uint16 `json:"id"`
-	Path  string `json:"path"` // "" if the case is for the socket only
-	Input []byte `json:"input"`
+	ID    uint16   `json:"id"`
+	Path  string   `json:"path"` // "" if the case is for the socket only
+	Input []byte   `json:"input"`
+	Args  []string `json:"args"`
 	want  outcome
 }
 
@@ -46,8 +48,12 @@ func (o outcome) String() string {
 }
 
 func (o outcome) equal(p outcome) bool {
-	return bytes.Equal(o.Output, p.Output) && o.Status == p.Status && o.Error == p.Error
+	return bytes.Equal(o.Output, p.Output) && o.Status == p.Status && scriptName.ReplaceAllString(o.Error, "") == scriptName.ReplaceAllString(p.Error, "")
 }
+
+// scriptName matches the temporary script of a compiled program, which a
+// message of the script may name, and which differs from run to run.
+var scriptName = regexp.MustCompile(`pipesynth-[0-9]+\.sh`)
 
 func TestHostParity(t *testing.T) {
 	if testing.Short() {
@@ -61,6 +67,11 @@ func TestHostParity(t *testing.T) {
 		2: `stdin() | sort() | take(2)`,
 		3: `stdin() | calc()`,
 		4: `stdin() | count()`,
+		5: `arg(1, name="list") | match($2) | take($3 or 2)`,
+	}
+	list := filepath.Join(dir, "-list it's.txt")
+	if err := os.WriteFile(list, []byte("b\nab\na\nit's $(x)\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	paths := map[uint16]string{}
 	args := []string{"-socket", filepath.Join(dir, "s.sock"), "-max-input", fmt.Sprint(maxInput)}
@@ -89,6 +100,16 @@ func TestHostParity(t *testing.T) {
 		{ID: 1, Input: make([]byte, maxInput+1),
 			want: outcome{Status: runner.NotRun, Error: fmt.Sprintf("input of %d bytes is larger than the limit of %d", maxInput+1, maxInput)}},
 		{ID: 1, Input: []byte("z\ny\n")}, // the connection goes on after a refusal
+		{ID: 5, Args: []string{list, "a"}},
+		{ID: 5, Args: []string{list, "a|b", "3"}, Input: []byte("not read")},
+		{ID: 5, Args: []string{list, "'s \\$\\(x\\)$"}},
+		{ID: 5, Args: []string{list, "a", "three"}},     // the script refuses the value
+		{ID: 5, Args: []string{list}},                   // too few
+		{ID: 5, Args: []string{list, "a", "1", "more"}}, // too many
+		{ID: 5},
+		{ID: 1, Args: []string{"x"}, Input: []byte("b\na\n")}, // takes none
+		{ID: 5, Args: []string{filepath.Join(dir, "missing"), "a"}},
+		{ID: 5, Args: []string{list, "é ü"}, Input: []byte{}},
 	}
 	for i := range cases {
 		c := &cases[i]
@@ -103,7 +124,13 @@ func TestHostParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, r := p.Buffer(c.Input)
+		run, err := p.WithArgs(c.Args)
+		if err != nil {
+			c.want = outcome{Status: runner.NotRun, Error: err.Error()}
+			p.Close()
+			continue
+		}
+		out, r := run.Buffer(c.Input)
 		p.Close()
 		if r.Err != nil {
 			c.want = outcome{Status: r.ExitCode, Error: r.Err.Error()}
@@ -113,6 +140,16 @@ func TestHostParity(t *testing.T) {
 	}
 	if cases[5].want.Error == "" || len(cases[3].want.Output) != random.Len() {
 		t.Fatalf("the cases do not test what they should: %v, %v", cases[5].want, cases[3].want)
+	}
+	for i, want := range map[int]string{10: "ab\na\n", 11: "b\nab\na\n", 12: "it's $(x)\n"} {
+		if got := string(cases[i].want.Output); got != want || cases[i].want.Error != "" {
+			t.Fatalf("case %d: the runner gave %v, want %q", i, cases[i].want, want)
+		}
+	}
+	for i := 13; i <= 18; i++ {
+		if cases[i].want.Error == "" {
+			t.Fatalf("case %d: the runner gave %v, want an error", i, cases[i].want)
+		}
 	}
 	input, err := json.Marshal(cases)
 	if err != nil {

@@ -605,6 +605,13 @@ top = pipesynth.run("top.ps", b"pear\napple\napple\n")   <span class="c"># bytes
 stats = pipesynth.run_file("top.ps", "in.txt", "out.txt") <span class="c"># files in and out</span></code></pre>
 <p>A failure raises <code>pipesynth.PipelineError</code>, whose <code>exit_code</code> is the pipeline's exit status. Calls release Python's lock, so several threads can run pipelines at once. Other languages can use the library's C interface directly; it is described in <code>cmd/libpipesynth/pipesynth.h</code>.</p>
 
+<p>A program that <a href="#args">takes arguments</a> is given them with <code>args</code>, here and in the clients below:</p>
+<pre><code>words = pipesynth.run("words.ps", args=["essay.txt", 10])           <span class="c"># ./words.sh essay.txt 10</span>
+pipesynth.run_file("words.ps", None, "top.txt", args=["essay.txt"])
+words = client.run(2, args=["essay.txt", 10])                       <span class="c"># Python, through pipesynthd</span>
+const words = await client.run(2, "", ["essay.txt", 10]);           <span class="c">// Node</span></code></pre>
+<p>The wrong number of arguments is an error before anything runs. The script checks each value as it does on a command line, and a value is never run as code; an argument that names a file can name any file the process may read, so do not pass on a name from someone you do not trust. In C, the calls are <code>ps_run_buffer_args</code> and <code>ps_run_file_args</code>.</p>
+
 <h3>Any language, through pipesynthd</h3>
 <p><code>pipesynthd</code> compiles pipelines once and serves them over a Unix socket that only you can use:</p>
 <pre><code>go build -o pipesynthd ./cmd/pipesynthd
@@ -636,7 +643,7 @@ client.close();</code></pre>
 }</code></pre>
 <ul>
   <li><code>nodes</code> lists the stages. <code>op</code> is the function's operator name, shown beside each function in the <a href="#reference">reference</a>; <code>inputs</code> names the nodes it reads, in order; <code>params</code> uses the same parameter names as the language. A value that the script takes as an <a href="#args">argument</a>, written <code>$2</code> in the language, is <code>{"arg": 2}</code> here, and <code>$2 or 10</code> is <code>{"arg": 2, "default": 10}</code>. <code>description</code>, beside <code>name</code>, is the text that <code>--help</code> prints.</li>
-  <li><code>root</code> is the node whose output is the result. <code>output</code>, if given, is a file to write instead of standard output, and <code>mode</code> an optimizer mode.</li>
+  <li><code>root</code> is the node whose output is the result. <code>output</code>, if given, is a file to write instead of standard output; <code>output_arg</code>, such as <code>{"arg": 3}</code> or <code>{"arg": 3, "default": "out.txt"}</code>, takes the file's name from an argument instead, as <code>emit($3)</code> does. <code>mode</code> is an optimizer mode.</li>
 </ul>
 <p>The folder <code>examples/</code>, in the source and in each release, has five programs in both forms.</p>
 

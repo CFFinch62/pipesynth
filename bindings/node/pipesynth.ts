@@ -4,6 +4,7 @@
 //   import { Client } from "./pipesynth.ts";
 //   const client = await Client.connect();          // pipesynthd 1=top.ps
 //   const top = await client.run(1, "b\na\n");      // Buffer
+//   const words = await client.run(2, "", ["essay.txt", 10]);  // a program that takes arguments
 //   client.close();
 //
 // Requests on one client are sent at once and answered in order. The server
@@ -64,9 +65,31 @@ export class Client {
     });
   }
 
-  /** Runs the pipeline with this id and resolves to its output. */
-  run(pipelineId: number, data: Uint8Array | string = ""): Promise<Buffer> {
-    const payload = typeof data === "string" ? Buffer.from(data) : data;
+  /**
+   * Runs the pipeline with this id and resolves to its output. args are the
+   * arguments of a program that takes them: file names and values.
+   */
+  run(pipelineId: number, data: Uint8Array | string = "", args: readonly (string | number)[] = []): Promise<Buffer> {
+    let payload = typeof data === "string" ? Buffer.from(data) : data;
+    if (args.length > 0) {
+      // The arguments go before the input, each with its length.
+      if (args.length > 0xffff) {
+        return Promise.reject(new RangeError("too many arguments"));
+      }
+      const count = Buffer.alloc(2);
+      count.writeUInt16BE(args.length);
+      const parts: Uint8Array[] = [count];
+      for (const arg of args) {
+        const word = Buffer.from(String(arg));
+        if (word.includes(0)) {
+          return Promise.reject(new RangeError("an argument contains a NUL byte"));
+        }
+        const size = Buffer.alloc(4);
+        size.writeUInt32BE(word.length);
+        parts.push(size, word);
+      }
+      payload = Buffer.concat([...parts, payload]);
+    }
     if (!Number.isInteger(pipelineId) || pipelineId < 0 || pipelineId > 0xffff) {
       return Promise.reject(new RangeError(`pipeline id ${pipelineId} is not between 0 and 65535`));
     }
@@ -77,7 +100,7 @@ export class Client {
       return Promise.reject(this.failure);
     }
     const head = Buffer.alloc(10);
-    head.write("PSYN", 0, "latin1");
+    head.write(args.length > 0 ? "PSYA" : "PSYN", 0, "latin1");
     head.writeUInt16BE(pipelineId, 4);
     head.writeUInt32BE(payload.length, 6);
     return new Promise((resolve, reject) => {

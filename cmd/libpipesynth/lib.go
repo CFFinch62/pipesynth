@@ -17,26 +17,49 @@ import (
 func main() {}
 
 //export psGoRunFile
-func psGoRunFile(pipeline, input, output *C.char, res *C.ps_result_t) {
+func psGoRunFile(pipeline *C.char, args **C.char, nargs C.size_t, input, output *C.char, res *C.ps_result_t) {
 	defer recovered(res)
-	p, err := runner.Open(C.GoString(pipeline))
+	p, closeIt, err := open(pipeline, args, nargs)
 	if err != nil {
 		report(res, runner.Result{ExitCode: runner.NotRun, Err: err})
 		return
 	}
-	defer p.Close()
+	defer closeIt()
 	report(res, p.Files(C.GoString(input), C.GoString(output))) // GoString(NULL) is ""
 }
 
+// open prepares the pipeline with its arguments. closeIt releases it.
+func open(pipeline *C.char, args **C.char, nargs C.size_t) (p *runner.Pipeline, closeIt func(), err error) {
+	if nargs > runner.MaxArgs {
+		return nil, nil, fmt.Errorf("%d arguments are more than the %d a pipeline can take", uint64(nargs), runner.MaxArgs)
+	}
+	words := make([]string, int(nargs))
+	for i, word := range unsafe.Slice(args, int(nargs)) {
+		if word == nil {
+			return nil, nil, fmt.Errorf("argument %d is NULL", i+1)
+		}
+		words[i] = C.GoString(word)
+	}
+	opened, err := runner.Open(C.GoString(pipeline))
+	if err != nil {
+		return nil, nil, err
+	}
+	if p, err = opened.WithArgs(words); err != nil {
+		opened.Close()
+		return nil, nil, err
+	}
+	return p, func() { opened.Close() }, nil
+}
+
 //export psGoRunBuffer
-func psGoRunBuffer(pipeline *C.char, in *C.uint8_t, n C.size_t, out **C.uint8_t, res *C.ps_result_t) {
+func psGoRunBuffer(pipeline *C.char, args **C.char, nargs C.size_t, in *C.uint8_t, n C.size_t, out **C.uint8_t, res *C.ps_result_t) {
 	defer recovered(res)
-	p, err := runner.Open(C.GoString(pipeline))
+	p, closeIt, err := open(pipeline, args, nargs)
 	if err != nil {
 		report(res, runner.Result{ExitCode: runner.NotRun, Err: err})
 		return
 	}
-	defer p.Close()
+	defer closeIt()
 	data, r := p.Buffer(unsafe.Slice((*byte)(in), int(n)))
 	if r.Err == nil {
 		buf := C.malloc(C.size_t(len(data) + 1)) // cgo aborts if memory runs out

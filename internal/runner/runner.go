@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -33,9 +34,14 @@ type Pipeline struct {
 	script string
 	temp   bool
 
-	// Args are the files that the script's arg sources read. Set them before
-	// a run.
+	// Args are the script's arguments: the files that arg sources read and
+	// the values of $1, $2 and so on. Set them before a run, or use WithArgs.
 	Args []string
+
+	// counted is set for a compiled program, whose script takes from minArgs
+	// to maxArgs arguments.
+	counted          bool
+	minArgs, maxArgs int
 
 	// Env holds NAME=value settings added to the environment the script
 	// inherits, such as a PATH that finds custom tools. Set it before a run.
@@ -79,13 +85,47 @@ func Open(path string) (*Pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
-	if g.Args() > 0 {
-		return nil, fmt.Errorf("%s takes arguments, which a pipeline opened this way is not given; write the files and values in the program", path)
-	}
+	required, most := g.RequiredArgs(), g.Args()
 	if g, _, err = opt.Optimize(g, reg); err != nil {
 		return nil, err
 	}
-	return New(emit.Bash(g).Text)
+	p, err := New(emit.Bash(g).Text)
+	if err != nil {
+		return nil, err
+	}
+	p.counted, p.minArgs, p.maxArgs = true, required, most
+	return p, nil
+}
+
+// MaxArgs limits the arguments of one run, as a program can use no more.
+const MaxArgs = registry.MaxScriptArgs
+
+// WithArgs returns the pipeline with these arguments, for a run of its own:
+// the pipeline itself is not changed, and stays the one to Close. A compiled
+// program says here if the number of arguments is wrong; a script made some
+// other way checks its arguments when it runs.
+func (p *Pipeline) WithArgs(args []string) (*Pipeline, error) {
+	switch n := len(args); {
+	case n > MaxArgs:
+		return nil, fmt.Errorf("%d arguments are more than the %d a pipeline can take", n, MaxArgs)
+	case !p.counted:
+	case p.maxArgs == 0 && n > 0:
+		return nil, fmt.Errorf("the pipeline takes no arguments, and got %d", n)
+	case n < p.minArgs || n > p.maxArgs:
+		want := fmt.Sprint(p.minArgs)
+		if p.maxArgs > p.minArgs {
+			want = fmt.Sprintf("%d to %d", p.minArgs, p.maxArgs)
+		}
+		return nil, fmt.Errorf("the pipeline takes %s argument(s), and got %d", want, n)
+	}
+	for i, a := range args {
+		if strings.IndexByte(a, 0) >= 0 {
+			return nil, fmt.Errorf("argument %d contains a NUL byte", i+1)
+		}
+	}
+	q := *p
+	q.temp, q.Args = false, slices.Clone(args) // Close of the copy removes nothing
+	return &q, nil
 }
 
 // New prepares a pipeline from the text of a compiled script.

@@ -105,6 +105,7 @@ go build -buildmode=c-shared -o libpipesynth.so ./cmd/libpipesynth
 import pipesynth                                # with PIPESYNTH_LIB=./libpipesynth.so
 top = pipesynth.run("top.ps", b"b\na\n")        # bytes in, bytes out
 pipesynth.run_file("top.ps", "in.tsv", "out.tsv")
+pipesynth.run("words.ps", args=["essay.txt", 10])  # a program that takes arguments
 ```
 
 **`pipesynthd`** compiles pipelines once and serves them over a Unix socket that only you can use. Node and any other language with sockets can talk to it:
@@ -123,6 +124,7 @@ with pipesynth.Client() as client:
 import { Client } from "./bindings/node/pipesynth.ts";
 const client = await Client.connect();
 const top = await client.run(1, "b\na\n");
+const words = await client.run(2, "", ["essay.txt", 10]);  // arguments, as in Python: client.run(2, args=[...])
 ```
 
 Each request still starts bash and the pipeline's tools, so a small pipeline takes a few milliseconds either way. Failures raise `PipelineError` with the exit status and the first part of stderr. `pipesynthd -h` lists its limits on parallel jobs and on input and output size. The framing is in section 8.3 of the plan.

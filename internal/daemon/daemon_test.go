@@ -214,3 +214,68 @@ func TestOptions(t *testing.T) {
 		t.Errorf("negative status encoded as % x", got)
 	}
 }
+
+// frame puts arguments before the input, as a MagicArgs request carries them.
+func frame(input string, args ...string) []byte {
+	b := binary.BigEndian.AppendUint16(nil, uint16(len(args)))
+	for _, a := range args {
+		b = append(binary.BigEndian.AppendUint32(b, uint32(len(a))), a...)
+	}
+	return append(b, input...)
+}
+
+func TestArguments(t *testing.T) {
+	_, sock := start(t, opt, map[uint16]string{
+		1: `stdin() | match($1) | take($2 or 1)`,
+		2: `stdin() | sort()`,
+		3: "#!/bin/bash\nprintf '%s\\n' \"$#\" \"$@\"; cat\n",
+	})
+	c := dial(t, sock)
+	ask := func(id uint16, payload []byte) (int32, string) {
+		t.Helper()
+		if err := send(c, MagicArgs, id, payload); err != nil {
+			t.Fatal(err)
+		}
+		status, body, err := receive(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status, body
+	}
+	short := "the arguments at the start of the payload are cut short"
+	for _, tc := range []struct {
+		id      uint16
+		payload []byte
+		status  int32
+		body    string
+	}{
+		{1, frame("b\nab\na\n", "a"), 0, "ab\n"},
+		{1, frame("b\nab\na\n", "a", "2"), 0, "ab\na\n"},
+		{1, frame("b\n", "it's $(x)|b"), 0, "b\n"},
+		{3, frame("in\n", "", "two words", "-n"), 0, "3\n\ntwo words\n-n\nin\n"},
+		{3, frame("in\n"), 0, "0\nin\n"},
+		{2, frame("b\na\n"), 0, "a\nb\n"},
+		{2, frame("b\n", "x"), NotRun, "the pipeline takes no arguments, and got 1"},
+		{1, frame("b\n"), NotRun, "the pipeline takes 1 to 2 argument(s), and got 0"},
+		{1, frame("b\n", "a", "1", "z"), NotRun, "the pipeline takes 1 to 2 argument(s), and got 3"},
+		{1, frame("b\n", "a\x00b"), NotRun, "argument 1 contains a NUL byte"},
+		{1, nil, NotRun, short},
+		{1, []byte{0}, NotRun, short},
+		{1, []byte{0, 1, 0, 0}, NotRun, short},
+		{1, []byte{0, 1, 0, 0, 0, 9, 'a'}, NotRun, short},
+		{1, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, NotRun, "65535 arguments are more than the 99 a pipeline can take"},
+		{1, frame("ab\n", "a"), 0, "ab\n"}, // the connection is still in step
+	} {
+		if status, body := ask(tc.id, tc.payload); status != tc.status || body != tc.body {
+			t.Errorf("pipeline %d, payload %.30q: got %d %.90q, want %d %q", tc.id, tc.payload, status, body, tc.status, tc.body)
+		}
+	}
+	// A value the script rejects is a failed run, and a request without
+	// arguments for a program that needs one is refused.
+	if status, body := ask(1, frame("b\n", "a", "x")); status != 2 || !strings.Contains(body, "COUNT must be a whole number") {
+		t.Errorf("got %d %q", status, body)
+	}
+	if status, body := call(t, c, 1, "b\n"); status != NotRun || body != "the pipeline takes 1 to 2 argument(s), and got 0" {
+		t.Errorf("got %d %q", status, body)
+	}
+}

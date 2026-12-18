@@ -26,7 +26,8 @@ const usage = `usage: pipesynthd [flags] ID=PIPELINE...
 Serves each pipeline under its id, a number from 0 to 65535. A pipeline is a
 program (.ps or .json), compiled once at startup, or a compiled script such as
 the run.sh of a bundle. Paths inside pipelines are relative to the directory
-pipesynthd starts in. Only the user running pipesynthd can connect.
+pipesynthd starts in. Only the user running pipesynthd can connect. A program
+that takes arguments gets them with each request.
 
 flags:
 `

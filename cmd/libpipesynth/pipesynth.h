@@ -41,6 +41,13 @@ ps_result_t ps_run_file(const char *pipeline_path, const char *input_path, const
  * counted; free it with ps_free_buffer(). On failure, *out_buf is NULL. */
 ps_result_t ps_run_buffer(const char *pipeline_path, const uint8_t *in_buf, size_t in_len, uint8_t **out_buf, size_t *out_len);
 
+/* The same, for a program that takes arguments: the files that arg() reads and
+ * the values of $1, $2 and so on. args points to n_args strings, and can be NULL
+ * if n_args is 0. The pipeline checks each value before it runs, and a value is
+ * never run as code; a file argument names any file the process can read. */
+ps_result_t ps_run_file_args(const char *pipeline_path, const char *const *args, size_t n_args, const char *input_path, const char *output_path);
+ps_result_t ps_run_buffer_args(const char *pipeline_path, const char *const *args, size_t n_args, const uint8_t *in_buf, size_t in_len, uint8_t **out_buf, size_t *out_len);
+
 /* Both accept NULL. */
 void ps_free_buffer(uint8_t *buf);
 void ps_free_str(char *str);

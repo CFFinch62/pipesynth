@@ -6,6 +6,7 @@ import { Client, PipelineError } from "../node/pipesynth.ts";
 interface Case {
   id: number;
   input: string;
+  args: string[] | null;
 }
 
 const chunks: Buffer[] = [];
@@ -16,7 +17,7 @@ const client = await Client.connect(process.argv[2]);
 const results = [];
 for (const c of cases) {
   try {
-    const output = await client.run(c.id, Buffer.from(c.input, "base64"));
+    const output = await client.run(c.id, Buffer.from(c.input, "base64"), c.args ?? []);
     results.push({ socket: { output: output.toString("base64") } });
   } catch (err) {
     if (!(err instanceof PipelineError)) throw err;

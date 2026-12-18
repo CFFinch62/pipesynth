@@ -3,9 +3,11 @@
     import pipesynth
     top = pipesynth.run("top.ps", b"b\\na\\n")          # bytes in, bytes out
     pipesynth.run_file("top.ps", "in.tsv", "out.tsv")
+    pipesynth.run("words.ps", args=["essay.txt", 10])  # a program that takes arguments
 
     with pipesynth.Client() as client:                 # pipesynthd 1=top.ps
         top = client.run(1, b"b\\na\\n")
+        words = client.run(2, args=["essay.txt", 10])
 
 The library is loaded on first use from $PIPESYNTH_LIB, or else found like any
 other shared library. Calls release the GIL, so threads run pipelines in parallel.
@@ -54,13 +56,14 @@ def _load():
     with _lock:
         if _lib is None:
             lib = ctypes.CDLL(os.environ.get("PIPESYNTH_LIB", "libpipesynth.so"))
-            lib.ps_run_file.argtypes = [ctypes.c_char_p] * 3
-            lib.ps_run_file.restype = _Result
-            lib.ps_run_buffer.argtypes = [
-                ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,
+            words = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t]
+            lib.ps_run_file_args.argtypes = words + [ctypes.c_char_p] * 2
+            lib.ps_run_file_args.restype = _Result
+            lib.ps_run_buffer_args.argtypes = words + [
+                ctypes.c_char_p, ctypes.c_size_t,
                 ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_size_t),
             ]
-            lib.ps_run_buffer.restype = _Result
+            lib.ps_run_buffer_args.restype = _Result
             lib.ps_free_buffer.argtypes = lib.ps_free_str.argtypes = [ctypes.c_void_p]
             lib.ps_free_buffer.restype = lib.ps_free_str.restype = None
             _lib = lib
@@ -74,12 +77,29 @@ def _check(lib, result):
         raise PipelineError(message, result.exit_code)
 
 
-def run(pipeline, data=b""):
-    """Run a pipeline on bytes and return its output."""
+def _words(args):
+    """The arguments of a pipeline as bytes: text, numbers or paths."""
+    words = []
+    for a in args:
+        word = a if isinstance(a, bytes) else os.fsencode(a) if isinstance(a, (str, os.PathLike)) else str(a).encode()
+        if b"\0" in word:
+            raise ValueError("an argument contains a NUL byte")
+        words.append(word)
+    return words
+
+
+def _array(words):
+    return (ctypes.c_char_p * len(words))(*words)
+
+
+def run(pipeline, data=b"", args=()):
+    """Run a pipeline on bytes and return its output. args are the arguments
+    of a program that takes them: file names and values."""
     lib = _load()
     out, size = ctypes.c_void_p(), ctypes.c_size_t()
-    data = bytes(data)
-    result = lib.ps_run_buffer(os.fsencode(pipeline), data, len(data), ctypes.byref(out), ctypes.byref(size))
+    data, words = bytes(data), _words(args)
+    result = lib.ps_run_buffer_args(
+        os.fsencode(pipeline), _array(words), len(words), data, len(data), ctypes.byref(out), ctypes.byref(size))
     _check(lib, result)
     try:
         return ctypes.string_at(out, size.value)
@@ -87,11 +107,12 @@ def run(pipeline, data=b""):
         lib.ps_free_buffer(out)
 
 
-def run_file(pipeline, input_path=None, output_path=None):
+def run_file(pipeline, input_path=None, output_path=None, args=()):
     """Run a pipeline on files. None means no input, or output that is discarded."""
     lib = _load()
     paths = [None if p is None else os.fsencode(p) for p in (input_path, output_path)]
-    result = lib.ps_run_file(os.fsencode(pipeline), *paths)
+    words = _words(args)
+    result = lib.ps_run_file_args(os.fsencode(pipeline), _array(words), len(words), *paths)
     _check(lib, result)
     return Stats(result.bytes_in, result.bytes_out, result.elapsed_ms)
 
@@ -117,16 +138,23 @@ class Client:
             raise
         self._lock = threading.Lock()
 
-    def run(self, pipeline_id, data=b""):
-        """Run the pipeline with this id on bytes and return its output."""
-        data = bytes(data)
+    def run(self, pipeline_id, data=b"", args=()):
+        """Run the pipeline with this id on bytes and return its output. args
+        are the arguments of a program that takes them."""
+        data, words = bytes(data), _words(args)
         if not 0 <= pipeline_id <= 0xFFFF:
             raise ValueError(f"pipeline id {pipeline_id} is not between 0 and 65535")
-        if len(data) > 0xFFFFFFFF:
+        magic, front = b"PSYN", b""
+        if words:  # they go before the input, each with its length
+            if len(words) > 0xFFFF:
+                raise ValueError("too many arguments")
+            magic = b"PSYA"
+            front = struct.pack(">H", len(words)) + b"".join(struct.pack(">I", len(w)) + w for w in words)
+        if len(front) + len(data) > 0xFFFFFFFF:
             raise ValueError("input is larger than 4 GiB")
         with self._lock:
             try:
-                self._sock.sendall(_REQUEST.pack(b"PSYN", pipeline_id, len(data)))
+                self._sock.sendall(_REQUEST.pack(magic, pipeline_id, len(front) + len(data)) + front)
                 self._sock.sendall(data)
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the server refused the request; its answer says why

@@ -212,10 +212,53 @@ func TestStop(t *testing.T) {
 func TestArgs(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "-data"), "b\na\n", 0o644)
-	// A program that takes files cannot be opened: nothing would name them.
-	prog := write(t, filepath.Join(dir, "p.ps"), "arg(1) | sort()", 0o644)
-	if _, err := Open(prog); err == nil || !strings.Contains(err.Error(), "takes arguments") {
-		t.Errorf("Open: %v", err)
+	// A program is given its arguments for each run, and says if their number is wrong.
+	prog := open(t, write(t, filepath.Join(dir, "p.ps"), "arg(1) | match($2) | take($3 or 1)", 0o644))
+	data := filepath.Join(dir, "-data")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{data, "a|b"}, "b\n"},
+		{[]string{data, "a|b", "2"}, "b\na\n"},
+		{[]string{data, "$(touch " + filepath.Join(dir, "made") + ")", "2"}, ""},
+	} {
+		p, err := prog.WithArgs(c.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, r := p.Buffer(nil); r.Err != nil && c.want != "" || string(out) != c.want {
+			t.Errorf("%q: %q %+v", c.args, out, r)
+		}
+		if err := p.Close(); err != nil { // closing the copy keeps the pipeline
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "made")); err == nil {
+		t.Error("an argument was run as code")
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "the pipeline takes 2 to 3 argument(s), and got 0"},
+		{[]string{"a", "b", "c", "d"}, "the pipeline takes 2 to 3 argument(s), and got 4"},
+		{[]string{data, "a\x00b"}, "argument 2 contains a NUL byte"},
+		{make([]string, 100), "100 arguments are more than the 99 a pipeline can take"},
+	} {
+		if _, err := prog.WithArgs(c.args); err == nil || err.Error() != c.want {
+			t.Errorf("%d arguments: %v", len(c.args), err)
+		}
+	}
+	// A value the script rejects is a failed run.
+	if p, _ := prog.WithArgs([]string{data, "a", "x"}); p != nil {
+		if _, r := p.Buffer(nil); r.ExitCode != 2 || !strings.Contains(r.Err.Error(), "COUNT must be a whole number") {
+			t.Errorf("%+v", r)
+		}
+	}
+	plain := open(t, write(t, filepath.Join(dir, "q.ps"), "stdin() | sort()", 0o644))
+	if _, err := plain.WithArgs([]string{"x"}); err == nil || err.Error() != "the pipeline takes no arguments, and got 1" {
+		t.Errorf("%v", err)
 	}
 	// A script made some other way is given them through Args.
 	script := write(t, filepath.Join(dir, "s.sh"), "#!/bin/bash\nprintf '%s\\n' \"$#\" \"$@\"\n", 0o755)
