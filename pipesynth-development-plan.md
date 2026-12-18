@@ -340,7 +340,7 @@ Building the same program twice gives identical bytes. The build fails if a cust
     * (Open) Defining new streams and adding multi-input stages such as `join` from the graph; these are done in the text for now.
   * Implement interactive edge-clicking `tee` probe inspection and Gap Builder Wizard UI.
     * (Done) Clicking a pipe runs the program, unoptimized, up to that pipe's source and shows what Section 7 lists. Instead of inserting `tee` into the whole pipeline, a probe cuts the graph at that node (`dag.Graph.Upto`), so a later stage that stops early does not hide records. Copies that `tee` stages would save go to a temporary directory, and probes stop after a time limit.
-    * (Open) The Gap Builder Wizard.
+    * (Done) The Gap Builder. A program whose only errors are missing functions still gets a graph, compiled with a placeholder for each, shown in amber; pipes before a gap can be probed and other stages edited. Clicking a gap shows the contract `dsl.FindGaps` inferred and `gap_spec.json`, and writes the starter code with `gap.Write`. The tool's code and manifest are then edited in the page, built with `cc` (Python is syntax-checked), and tested by probing the program through the tool with its directory on `PATH`. Saving a manifest reloads the tools, and a manifest that does not load is put back. Zig starter code is not offered.
 * **Acceptance Criteria:** User can load a sample dataset, wire/edit a 5-stage pipeline, inspect live intermediate rows at any pipe junction, scaffold a custom C99 filter for a gap, and export a standalone script.
 
 ---

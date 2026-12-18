@@ -1,6 +1,6 @@
 # PipeSynth
 
-PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is most of Phase 4: bundles, the C library, Python bindings and the socket server. Phase 5 has begun with the workbench.
+PipeSynth compiles short stream programs into standalone bash scripts built from standard Unix tools. The design and roadmap are in [pipesynth-development-plan.md](pipesynth-development-plan.md); Phases 1 to 3 are done, and so is most of Phase 4: bundles, the C library, Python bindings and the socket server. Phase 5 has begun with the workbench and its Gap Builder.
 
 ## Use
 
@@ -41,6 +41,8 @@ A script exits non-zero if any stage fails, but it may have printed partial outp
 The workbench shows the program beside its graph and checks it as you type. Click any pipe in the graph to run the program up to that point on the sample input and see the first 25 records, with tabs and record ends marked, and how many records and bytes came through. **Count every pipe** labels each pipe with its count. Probes run the program as written, before optimization, and save nothing: copies that `tee` would write go to a temporary directory. Files the program reads are found in the directory where the workbench started.
 
 Click a stage to change its parameters or the streams it reads, or to delete it; click a pipe and choose **Insert a stage here** to add one. The workbench rewrites only that part of the text, keeps comments, and refuses a change that would not compile. Ctrl+Z in the program undoes it.
+
+A function that no tool provides shows in amber, and the rest of the graph still works, so you can see the records the missing tool would get. Click it to open the Gap Builder, which shows what the program needs from the tool and starts it in C or Python, as `gaps` does (below), in `tools/` or the directory `-tools` names. Click the stage again for its code: edit it, **Build** it with `cc` (Python is syntax-checked), and **Test with the sample** to run the program through it. Clicking a compiler message selects its line. A tool that is not built has a dashed border. An exported script finds custom tools on `PATH`, or use a bundle.
 
 **Save** writes the program; **Export script** writes the optimized script. The page is served on 127.0.0.1 only, and its address includes a secret token, because the workbench runs commands.
 
