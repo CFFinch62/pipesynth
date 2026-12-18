@@ -108,6 +108,9 @@ func (p *Pipeline) BufferMax(in []byte, max int64) ([]byte, Result) {
 	r.BytesIn = int64(len(in))
 	if out.over {
 		r.Err = fmt.Errorf("pipeline output is larger than %d bytes", max)
+		if r.ExitCode == 0 { // a last stage that ignored the closed pipe
+			r.ExitCode = 128 + int(syscall.SIGPIPE)
+		}
 	}
 	if r.Err != nil {
 		return nil, r

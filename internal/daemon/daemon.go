@@ -1,0 +1,199 @@
+// Package daemon serves pipelines over a local socket, for hosts that run many
+// small tasks or have no easy way to call C.
+//
+// A connection carries any number of requests, answered in order. All numbers
+// are big-endian.
+//
+//	request:  "PSYN"  pipeline id (uint16)  payload length (uint32)  payload
+//	response: status (int32)  body length (uint32)  body
+//
+// Status 0 means success, and the body is the output. Otherwise the body is an
+// error message, and the status is the pipeline's exit code, or -1 if the
+// pipeline did not run. After a request that is not framed correctly, or whose
+// payload is too large, the server answers and closes the connection.
+package daemon
+
+import (
+	"bufio"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"sync"
+
+	"pipesynth/internal/runner"
+)
+
+// Magic starts every request.
+const Magic = "PSYN"
+
+// NotRun is the status of a request whose pipeline did not run.
+const NotRun = runner.NotRun
+
+// Options limit what one request may use.
+type Options struct {
+	Jobs      int   // pipelines running at once
+	MaxInput  int64 // largest payload accepted, in bytes
+	MaxOutput int64 // largest output returned, in bytes
+}
+
+// Server answers requests for a fixed set of pipelines.
+type Server struct {
+	pipelines map[uint16]*runner.Pipeline
+	opt       Options
+	slots     chan struct{}
+
+	mu        sync.Mutex
+	closing   bool
+	listeners map[net.Listener]bool
+	conns     map[net.Conn]bool // true while a request is being answered
+	wg        sync.WaitGroup
+}
+
+// New returns a server for pipelines, keyed by their ids. The caller still
+// owns the pipelines and closes them after Shutdown.
+func New(pipelines map[uint16]*runner.Pipeline, opt Options) (*Server, error) {
+	if opt.Jobs < 1 {
+		return nil, errors.New("jobs must be at least 1")
+	}
+	if opt.MaxInput < 0 || opt.MaxInput > math.MaxUint32 || opt.MaxOutput < 0 || opt.MaxOutput > math.MaxUint32 {
+		return nil, fmt.Errorf("size limits must be between 0 and %d bytes", uint32(math.MaxUint32))
+	}
+	return &Server{
+		pipelines: pipelines,
+		opt:       opt,
+		slots:     make(chan struct{}, opt.Jobs),
+		listeners: map[net.Listener]bool{},
+		conns:     map[net.Conn]bool{},
+	}, nil
+}
+
+// Serve accepts connections until Shutdown, then returns nil.
+func (s *Server) Serve(l net.Listener) error {
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		l.Close()
+		return nil
+	}
+	s.listeners[l] = true
+	s.mu.Unlock()
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			s.mu.Lock()
+			closing := s.closing
+			s.mu.Unlock()
+			if closing {
+				return nil
+			}
+			return err
+		}
+		s.mu.Lock()
+		if s.closing {
+			s.mu.Unlock()
+			conn.Close()
+			return nil
+		}
+		s.conns[conn] = false
+		s.wg.Add(1)
+		s.mu.Unlock()
+		go s.handle(conn)
+	}
+}
+
+// Shutdown stops accepting connections, closes idle ones, and waits for the
+// requests being answered to finish.
+func (s *Server) Shutdown() {
+	s.mu.Lock()
+	s.closing = true
+	for l := range s.listeners {
+		l.Close()
+	}
+	for conn, busy := range s.conns {
+		if !busy {
+			conn.Close()
+		}
+	}
+	s.mu.Unlock()
+	s.wg.Wait()
+}
+
+// setBusy marks a connection, and reports false if it should close instead.
+func (s *Server) setBusy(conn net.Conn, busy bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.conns[conn] = busy
+	return true
+}
+
+func (s *Server) handle(conn net.Conn) {
+	defer s.wg.Done()
+	defer func() {
+		s.mu.Lock()
+		delete(s.conns, conn)
+		s.mu.Unlock()
+		conn.Close()
+	}()
+	r := bufio.NewReader(conn)
+	for {
+		var head [10]byte
+		if _, err := io.ReadFull(r, head[:]); err != nil {
+			return // the client is done, or the server is closing
+		}
+		if !s.setBusy(conn, true) {
+			return
+		}
+		keep := s.answer(r, conn, head)
+		if !s.setBusy(conn, false) || !keep {
+			return
+		}
+	}
+}
+
+// answer handles one request, and reports whether the connection can go on.
+func (s *Server) answer(r io.Reader, w io.Writer, head [10]byte) bool {
+	if string(head[:4]) != Magic {
+		reply(w, NotRun, []byte("not a PipeSynth request: it must start with "+Magic))
+		return false
+	}
+	id := binary.BigEndian.Uint16(head[4:6])
+	n := int64(binary.BigEndian.Uint32(head[6:10]))
+	if n > s.opt.MaxInput {
+		reply(w, NotRun, fmt.Appendf(nil, "input of %d bytes is larger than the limit of %d", n, s.opt.MaxInput))
+		return false
+	}
+	p := s.pipelines[id]
+	if p == nil {
+		if _, err := io.CopyN(io.Discard, r, n); err != nil {
+			return false
+		}
+		return reply(w, NotRun, fmt.Appendf(nil, "no pipeline has id %d", id)) == nil
+	}
+
+	s.slots <- struct{}{} // taken before reading, so memory use stays bounded
+	defer func() { <-s.slots }()
+	payload := make([]byte, n)
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return false
+	}
+	out, res := p.BufferMax(payload, s.opt.MaxOutput)
+	if res.Err != nil {
+		return reply(w, int32(res.ExitCode), []byte(res.Err.Error())) == nil
+	}
+	return reply(w, 0, out) == nil
+}
+
+func reply(w io.Writer, status int32, body []byte) error {
+	var head [8]byte
+	binary.BigEndian.PutUint32(head[:4], uint32(status))
+	binary.BigEndian.PutUint32(head[4:], uint32(len(body)))
+	bufs := net.Buffers{head[:], body}
+	_, err := bufs.WriteTo(w)
+	return err
+}

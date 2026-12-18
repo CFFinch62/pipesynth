@@ -1,0 +1,216 @@
+package daemon
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"pipesynth/internal/runner"
+)
+
+// start serves these pipelines, written as programs or, after "#!", scripts.
+func start(t *testing.T, opt Options, sources map[uint16]string) (*Server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	pipelines := map[uint16]*runner.Pipeline{}
+	for id, src := range sources {
+		path, mode := filepath.Join(dir, fmt.Sprintf("p%d.ps", id)), os.FileMode(0o644)
+		if strings.HasPrefix(src, "#!") {
+			path, mode = strings.TrimSuffix(path, ".ps")+".sh", 0o755
+		}
+		if err := os.WriteFile(path, []byte(src), mode); err != nil {
+			t.Fatal(err)
+		}
+		p, err := runner.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close() })
+		pipelines[id] = p
+	}
+	s, err := New(pipelines, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "s.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(l) }()
+	t.Cleanup(func() {
+		s.Shutdown()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	return s, sock
+}
+
+func dial(t *testing.T, sock string) net.Conn {
+	t.Helper()
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func send(c net.Conn, magic string, id uint16, payload []byte) error {
+	head := make([]byte, 10)
+	copy(head, magic)
+	binary.BigEndian.PutUint16(head[4:], id)
+	binary.BigEndian.PutUint32(head[6:], uint32(len(payload)))
+	_, err := c.Write(append(head, payload...))
+	return err
+}
+
+func receive(c net.Conn) (int32, string, error) {
+	var head [8]byte
+	if _, err := io.ReadFull(c, head[:]); err != nil {
+		return 0, "", err
+	}
+	body := make([]byte, binary.BigEndian.Uint32(head[4:]))
+	_, err := io.ReadFull(c, body)
+	return int32(binary.BigEndian.Uint32(head[:4])), string(body), err
+}
+
+func call(t *testing.T, c net.Conn, id uint16, payload string) (int32, string) {
+	t.Helper()
+	if err := send(c, Magic, id, []byte(payload)); err != nil {
+		t.Fatal(err)
+	}
+	status, body, err := receive(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, body
+}
+
+var opt = Options{Jobs: 4, MaxInput: 1 << 20, MaxOutput: 1 << 20}
+
+func TestRequests(t *testing.T) {
+	_, sock := start(t, opt, map[uint16]string{
+		1:     `stdin() | sort() | take(2)`,
+		2:     `stdin() | calc()`,
+		65535: `stdin() | count()`,
+	})
+	c := dial(t, sock)
+	for _, tc := range []struct {
+		id      uint16
+		in      string
+		status  int32
+		body    string
+		partial bool
+	}{
+		{1, "c\nb\na\n", 0, "a\nb\n", false},
+		{1, "", 0, "", false},
+		{65535, "x\ny\n", 0, "2\n", false},
+		{2, "1/0\n", 1, "zero", true},
+		{7, "ignored", NotRun, "no pipeline has id 7", false},
+		{1, strings.Repeat("z\n", 300_000), 0, "z\nz\n", false}, // the connection is still in step
+	} {
+		status, body := call(t, c, tc.id, tc.in)
+		if status != tc.status || (tc.partial && !strings.Contains(body, tc.body)) || (!tc.partial && body != tc.body) {
+			t.Errorf("pipeline %d on %.20q: got %d %.80q, want %d %q", tc.id, tc.in, status, body, tc.status, tc.body)
+		}
+	}
+}
+
+func TestConcurrent(t *testing.T) {
+	_, sock := start(t, opt, map[uint16]string{1: `stdin() | sort()`})
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := dial(t, sock)
+			for j := range 5 {
+				in := strings.Repeat(string(rune('a'+i))+"\n", j+1)
+				if status, body := call(t, c, 1, in); status != 0 || body != in {
+					t.Errorf("client %d: %d %q", i, status, body)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestLimits(t *testing.T) {
+	small := Options{Jobs: 1, MaxInput: 8, MaxOutput: 4}
+	_, sock := start(t, small, map[uint16]string{1: `stdin() | sort()`, 2: "#!/bin/bash\nyes\n"})
+
+	c := dial(t, sock)
+	if status, body := call(t, c, 1, "b\na\n"); status != 0 || body != "a\nb\n" {
+		t.Errorf("at the limits: %d %q", status, body)
+	}
+	if status, body := call(t, c, 1, "bb\naa\n"); status == 0 || !strings.Contains(body, "larger than 4 bytes") {
+		t.Errorf("output: %d %q", status, body)
+	}
+	if status, body := call(t, c, 2, ""); status == 0 || !strings.Contains(body, "larger than 4 bytes") {
+		t.Errorf("endless output: %d %q", status, body)
+	}
+
+	// An oversized payload is refused unread, so the connection closes.
+	if status, body := call(t, c, 1, "123456789"); status != NotRun || !strings.Contains(body, "9 bytes is larger than the limit of 8") {
+		t.Errorf("input: %d %q", status, body)
+	}
+	if _, _, err := receive(c); !errors.Is(err, io.EOF) {
+		t.Errorf("after an oversized payload: %v", err)
+	}
+
+	c = dial(t, sock)
+	if err := send(c, "HTTP", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if status, body, _ := receive(c); status != NotRun || !strings.Contains(body, "must start with PSYN") {
+		t.Errorf("bad magic: %d %q", status, body)
+	}
+	if _, _, err := receive(c); !errors.Is(err, io.EOF) {
+		t.Errorf("after bad magic: %v", err)
+	}
+}
+
+func TestShutdown(t *testing.T) {
+	s, sock := start(t, opt, map[uint16]string{1: "#!/bin/bash\nsleep 0.3; cat\n"})
+	idle, busy := dial(t, sock), dial(t, sock)
+	if err := send(busy, Magic, 1, []byte("done")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond) // let the request start
+	s.Shutdown()
+
+	if status, body, err := receive(busy); err != nil || status != 0 || body != "done" {
+		t.Errorf("request in progress: %d %q %v", status, body, err)
+	}
+	if _, _, err := receive(idle); err == nil {
+		t.Error("idle connection still open")
+	}
+	if _, err := net.Dial("unix", sock); err == nil {
+		t.Error("still accepting")
+	}
+}
+
+func TestOptions(t *testing.T) {
+	for _, o := range []Options{{Jobs: 0, MaxInput: 1, MaxOutput: 1}, {Jobs: 1, MaxInput: 1 << 32}, {Jobs: 1, MaxOutput: -1}} {
+		if _, err := New(nil, o); err == nil {
+			t.Errorf("%+v accepted", o)
+		}
+	}
+	var buf bytes.Buffer
+	reply(&buf, -1, []byte("x"))
+	if got := buf.Bytes(); !bytes.Equal(got, []byte{0xff, 0xff, 0xff, 0xff, 0, 0, 0, 1, 'x'}) {
+		t.Errorf("negative status encoded as % x", got)
+	}
+}
