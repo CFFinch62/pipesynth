@@ -1,5 +1,6 @@
-# The ten most common words in a text, with how often each occurs.
-# The script takes the text's file as its argument: common_words.sh essay.txt
+# The most common words in a text, with how often each occurs.
+# The script takes the text's file and how many words to list:
+#     common_words.sh essay.txt 10
 
 arg(1, name="text")
   | tr("A-Z", "a-z")
@@ -7,5 +8,5 @@ arg(1, name="text")
   | sort()
   | count_adjacent()
   | sort(col=2, numeric=true, desc=true)
-  | take(10)
+  | take($2)
   | emit(stdout)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"pipesynth/internal/dag"
+	"pipesynth/internal/registry"
 	"pipesynth/internal/shell"
 )
 
@@ -172,9 +173,12 @@ func shared(n *dag.Node) bool { return n.Consumers > 1 && filePath(n) == "" }
 func filePath(n *dag.Node) string {
 	switch n.Manifest.Op {
 	case "SourceFile":
+		if arg, ok := n.Params["path"].(registry.ScriptArg); ok {
+			return arg.Var()
+		}
 		return shell.Quote(n.Params["path"].(string))
 	case "SourceArg":
-		return fmt.Sprintf(`"$arg%d"`, n.Params["index"].(int))
+		return registry.ScriptArg{Index: n.Params["index"].(int)}.Var()
 	}
 	return ""
 }
@@ -183,23 +187,61 @@ func filePath(n *dag.Node) string {
 // reads any. A name that starts with "-" gets "./" in front, as the compiler
 // does for names in the program, so no tool reads it as an option.
 func readArgs(g *dag.Graph) string {
-	n := g.Args()
-	if n == 0 {
+	args := g.Arguments()
+	if len(args) == 0 {
 		return ""
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "\nif [ \"$#\" -ne %d ]; then\n  echo \"usage: ${0##*/}", n)
-	for i, name := range g.ArgNames() {
-		if name == "" {
-			name = fmt.Sprintf("file%d", i+1)
+	names := make([]string, len(args))
+	for i, a := range args {
+		if names[i] = strings.ToUpper(a.Name); a.Name == "" {
+			names[i] = fmt.Sprintf("FILE%d", i+1)
 		}
-		b.WriteString(" " + strings.ToUpper(name))
 	}
-	b.WriteString("\" >&2\n  exit 2\nfi\n")
-	for i := 1; i <= n; i++ {
-		fmt.Fprintf(&b, "arg%d=${%d}; [[ $arg%d != -* ]] || arg%d=./$arg%d\n", i, i, i, i, i)
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nif [ \"$#\" -ne %d ]; then\n  echo \"usage: ${0##*/} %s\" >&2\n  exit 2\nfi\n", len(args), strings.Join(names, " "))
+	// A part cut from a program takes every argument of the whole, but checks
+	// only the ones it uses: the workbench need not have values for the rest.
+	used := map[int]bool{}
+	for _, n := range g.Nodes {
+		if n.Manifest.Op == "SourceArg" {
+			used[n.Params["index"].(int)] = true
+		}
+		for _, v := range n.Params {
+			if arg, ok := v.(registry.ScriptArg); ok {
+				used[arg.Index] = true
+			}
+		}
 	}
-	return b.String()
+	bad := false
+	for i, a := range args {
+		if !used[i+1] {
+			continue
+		}
+		v := fmt.Sprintf("arg%d", i+1)
+		fmt.Fprintf(&b, "%s=${%d}", v, i+1)
+		switch a.Kind {
+		case "path":
+			// As the compiler does for names in the program, so that no tool
+			// reads the name as an option.
+			fmt.Fprintf(&b, "; [[ $%s != -* ]] || %s=./$%s\n", v, v, v)
+			fmt.Fprintf(&b, "[ -n \"$%s\" ] || bad %s 'must not be empty'\n", v, names[i])
+		case "int":
+			// Digits only, and few enough that the comparison cannot overflow.
+			fmt.Fprintf(&b, "\n[[ $%s =~ ^[0-9]{1,15}$ ]] && (( 10#$%s >= %d )) || bad %s 'must be a whole number, at least %d'\n", v, v, a.Min, names[i], a.Min)
+			fmt.Fprintf(&b, "%s=$(( 10#$%s ))\n", v, v)
+		case "regex":
+			fmt.Fprintf(&b, "\n[[ -n $%s && $%s != *$'\\n'* ]] || bad %s 'must be a pattern on one line'\n", v, v, names[i])
+			fmt.Fprintf(&b, "t=${%s##*[!\\\\]}; (( ${#t} %% 2 == 0 )) || bad %s 'must not end with an unpaired backslash'\n", v, names[i])
+		case "string":
+			fmt.Fprintf(&b, "\n[[ $%s != *$'\\n'* ]] || bad %s 'must be on one line'\n", v, names[i])
+			fmt.Fprintf(&b, "t=${%s##*[!\\\\]}; (( ${#t} %% 2 == 0 )) || bad %s 'must not end with an unpaired backslash'\n", v, names[i])
+		}
+		bad = true
+	}
+	if !bad {
+		return b.String()
+	}
+	return "\nbad() {\n  echo \"${0##*/}: $1 $2\" >&2\n  exit 2\n}" + b.String()
 }
 
 func tmpPath(n *dag.Node) string { return `"$tmp/` + n.ID + `"` }

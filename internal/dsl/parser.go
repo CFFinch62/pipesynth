@@ -3,6 +3,8 @@ package dsl
 import (
 	"fmt"
 	"strconv"
+
+	"pipesynth/internal/registry"
 )
 
 type program struct {
@@ -56,6 +58,7 @@ const (
 	valNumber
 	valBool
 	valList
+	valArg // given when the script runs: $1, $2, ...
 )
 
 type value struct {
@@ -298,6 +301,9 @@ func (p *parser) value() value {
 			p.fail(t.pos, "number is too large")
 		}
 		v.kind, v.data = valNumber, f
+	case t.kind == tokArg:
+		n, _ := strconv.Atoi(t.text)
+		v.kind, v.data = valArg, registry.ScriptArg{Index: n}
 	case t.kind == tokIdent && (t.text == "true" || t.text == "false"):
 		v.kind, v.data = valBool, t.text == "true"
 	case t.kind == tokIdent:

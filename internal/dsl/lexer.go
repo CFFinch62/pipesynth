@@ -18,6 +18,7 @@ const (
 	tokString
 	tokRegex
 	tokNumber
+	tokArg   // text is the argument's number, as in $2
 	tokPunct // text is one of = | ( ) [ ] , @
 	tokError // text is the message
 )
@@ -42,6 +43,8 @@ func (t token) describe() string {
 		return "a regex"
 	case tokNumber:
 		return "number " + t.text
+	case tokArg:
+		return "$" + t.text
 	}
 	return `"` + t.text + `"`
 }
@@ -93,6 +96,12 @@ func (l *lineLexer) next() bool {
 			l.skip(isDigit)
 		}
 		l.tok.kind, l.tok.text = tokNumber, l.line[start:l.i]
+	case c == '$':
+		l.i++
+		l.skip(isDigit)
+		if l.tok.kind, l.tok.text = tokArg, l.line[start+1:l.i]; len(l.tok.text) == 0 || len(l.tok.text) > 2 || l.tok.text[0] == '0' {
+			l.fail("$ must be followed by an argument's number, as in $1")
+		}
 	case c == '"':
 		l.str()
 	case c == '/':

@@ -20,6 +20,15 @@ var (
 // Parse checks a JSON value against the declared type and returns it as a
 // string, int, bool or []string.
 func (p *Param) Parse(v any) (any, error) {
+	if arg, ok := AsScriptArg(v); ok {
+		switch {
+		case !p.atRun:
+			return nil, errors.New("must be written in the program; it cannot be given when the script runs")
+		case arg.Index < 1 || arg.Index > MaxScriptArgs:
+			return nil, fmt.Errorf("names an argument that is not from 1 to %d", MaxScriptArgs)
+		}
+		return arg, nil
+	}
 	switch p.Type {
 	case "bool":
 		if b, ok := v.(bool); ok {
@@ -96,6 +105,24 @@ func (p *Param) Parse(v any) (any, error) {
 	return s, nil
 }
 
+// AsScriptArg recognizes a ScriptArg, also in the form a JSON graph has it:
+// {"arg": 2}.
+func AsScriptArg(v any) (ScriptArg, bool) {
+	switch v := v.(type) {
+	case ScriptArg:
+		return v, true
+	case map[string]any:
+		if f, ok := v["arg"].(float64); ok && len(v) == 1 && f == math.Trunc(f) && math.Abs(f) < 1<<31 {
+			return ScriptArg{int(f)}, true
+		}
+	}
+	return ScriptArg{}, false
+}
+
+// Var is the shell word for the value of a script argument, once the script
+// has checked it.
+func (a ScriptArg) Var() string { return fmt.Sprintf(`"$arg%d"`, a.Index) }
+
 func (p *Param) parseInt(v any) (any, error) {
 	f, ok := v.(float64) // encoding/json decodes every number as float64
 	if !ok || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
@@ -152,6 +179,10 @@ func (m *Manifest) word(text string, params map[string]any, inputs map[string]st
 			return []string{inputs[in]}
 		}
 		switch v := params[match[1]].(type) {
+		case ScriptArg:
+			if match[2] == "" {
+				return []string{v.Var()}
+			}
 		case []string:
 			quoted := make([]string, len(v))
 			for i, w := range v {
@@ -164,10 +195,32 @@ func (m *Manifest) word(text string, params map[string]any, inputs map[string]st
 			}
 		}
 	}
-	return []string{shell.Quote(Placeholder.ReplaceAllStringFunc(text, func(s string) string {
-		match := Placeholder.FindStringSubmatch(s)
-		return format(params[match[1]], match[2])
-	}))}
+	// Fixed text is quoted; a script argument is spliced in between as "$argN",
+	// which the shell joins to its neighbours as one word.
+	var word, fixed strings.Builder
+	rest := text
+	for _, loc := range Placeholder.FindAllStringSubmatchIndex(text, -1) {
+		fixed.WriteString(text[len(text)-len(rest) : loc[0]])
+		name, how := text[loc[2]:loc[3]], ""
+		if loc[4] >= 0 {
+			how = text[loc[4]:loc[5]]
+		}
+		if arg, ok := params[name].(ScriptArg); ok {
+			if fixed.Len() > 0 {
+				word.WriteString(shell.Quote(fixed.String()))
+				fixed.Reset()
+			}
+			word.WriteString(arg.Var())
+		} else {
+			fixed.WriteString(format(params[name], how))
+		}
+		rest = text[loc[1]:]
+	}
+	fixed.WriteString(rest)
+	if fixed.Len() > 0 || word.Len() == 0 {
+		word.WriteString(shell.Quote(fixed.String()))
+	}
+	return []string{word.String()}
 }
 
 func format(v any, how string) string {

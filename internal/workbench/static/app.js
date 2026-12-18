@@ -109,6 +109,10 @@ function highlightLines(src) {
       if (c === "/" && src[j] === "i") j++;
       span(c === '"' ? "t-str" : "t-re", src.slice(i, j)); i = j; continue;
     }
+    if (c === "$" && /[0-9]/.test(src[i + 1] || "")) {
+      const m = /^\$[0-9]+/.exec(src.slice(i));
+      span("t-kw", m[0]); i += m[0].length; continue;
+    }
     if (/[0-9]/.test(c)) {
       const m = /^[0-9]+(\.[0-9]+)?/.exec(src.slice(i));
       span("t-num", m[0]); i += m[0].length; continue;
@@ -1095,10 +1099,11 @@ async function probeAll() {
   }
 }
 
-// ---------- files for arg() ----------
+// ---------- arguments ----------
 
-// A program that reads arg(1) and so on becomes a script that takes files as
-// arguments. The workbench needs example files to show what flows through it.
+// A program that reads arg(1), or gives $2 to a parameter, becomes a script
+// that takes arguments. The workbench needs examples to show what flows
+// through it.
 const argsKey = () => "pipesynth.args:" + (state.path || "untitled");
 
 function argFiles() {
@@ -1108,23 +1113,24 @@ function argFiles() {
 
 function renderArgs() {
   const n = state.good?.args || 0;
-  const names = (state.good?.arg_names || []).join("\n");
+  const names = [...(state.good?.arg_names || []), ...(state.good?.arg_kinds || [])].join("\n");
   if (ui.args.childElementCount === n + (n ? 1 : 0) && ui.args.dataset.names === names) return; // keep the box being typed in
   ui.args.dataset.names = names;
   ui.args.hidden = n === 0;
   ui.args.replaceChildren();
   if (!n) return;
-  ui.args.append(el("p", { class: "hint" }, "The script will take these files as arguments. Name example files to try it on; paths are relative to the folder the workbench started in."));
+  ui.args.append(el("p", { class: "hint" }, "The script will take these as arguments. Give examples to try it on; file names are relative to the folder the workbench started in."));
+  const what = { path: "a file name", int: "a whole number", regex: "a pattern", string: "text" };
   for (let i = 0; i < n; i++) {
     const id = "arg-file-" + (i + 1);
-    const input = el("input", { id, spellcheck: "false", autocomplete: "off", placeholder: "a file name" });
+    const input = el("input", { id, spellcheck: "false", autocomplete: "off", placeholder: what[state.good.arg_kinds[i]] || "a value" });
     input.value = state.argFiles[i] || "";
     input.addEventListener("input", () => {
       state.argFiles[i] = input.value;
       try { localStorage.setItem(argsKey(), JSON.stringify(state.argFiles)); } catch { /* storage full or off */ }
       reprobe();
     });
-    ui.args.append(el("div", { class: "arg-file" }, el("label", { for: id }, `arg(${i + 1})`, state.good.arg_names[i] ? el("span", { class: "arg-name" }, state.good.arg_names[i]) : null), input));
+    ui.args.append(el("div", { class: "arg-file" }, el("label", { for: id }, "$" + (i + 1), state.good.arg_names[i] ? el("span", { class: "arg-name" }, state.good.arg_names[i]) : null), input));
   }
 }
 

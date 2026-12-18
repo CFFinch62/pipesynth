@@ -115,6 +115,9 @@ func describeFunction(m *registry.Manifest) guideFunction {
 		p := &m.Params[i]
 		labels[i] = p.TypeLabel()
 		gp := guideParam{Name: p.Name, Type: typeWords(p), Required: p.Required}
+		if p.TakesScriptArg() {
+			gp.Type += "; or $1, $2, ... to take it as an argument of the script"
+		}
 		if p.Default != nil {
 			gp.Default = fmt.Sprint(p.Default)
 			if s, ok := p.Default.(string); ok {

@@ -51,6 +51,55 @@ type Param struct {
 	Min      *int     `json:"min,omitempty"`
 	Enum     []string `json:"enum,omitempty"`
 	Numeric  bool     `json:"numeric,omitempty"` // the column named must hold numbers
+
+	// atRun is set when the value may be a ScriptArg. check works it out.
+	atRun bool
+}
+
+// ScriptArg is a parameter value that is not known until the script runs: its
+// argument number Index, written $1, $2 and so on in a program.
+type ScriptArg struct{ Index int }
+
+func (a ScriptArg) String() string { return fmt.Sprintf("$%d", a.Index) }
+
+// MaxScriptArgs is the highest argument number a program may use.
+const MaxScriptArgs = 99
+
+// TakesScriptArg reports whether the parameter's value may be given when the
+// script runs. A whole number may, wherever the command uses it, because the
+// script checks that it is only digits. A pattern, text or path may if it is
+// always a word of its own in the command, where no character is special.
+// Other types decide what the compiler builds, so they are fixed in the program.
+func (p *Param) TakesScriptArg() bool { return p.atRun }
+
+func (m *Manifest) findScriptArgParams() {
+	whole, part := map[string]bool{}, map[string]bool{}
+	var walk func(texts []string)
+	walk = func(texts []string) {
+		for _, text := range texts {
+			for _, match := range Placeholder.FindAllStringSubmatch(text, -1) {
+				if match[0] == text && match[2] == "" {
+					whole[match[1]] = true
+				} else {
+					part[match[1]] = true
+				}
+			}
+		}
+	}
+	for _, a := range m.Argv {
+		walk([]string{a.Text})
+		walk(a.Args)
+		walk(a.Else)
+	}
+	for i := range m.Params {
+		p := &m.Params[i]
+		switch p.Type {
+		case "int":
+			p.atRun = whole[p.Name] || part[p.Name]
+		case "regex", "string", "path":
+			p.atRun = whole[p.Name] && !part[p.Name]
+		}
+	}
 }
 
 // IOContract describes the streams an operator reads and writes.
@@ -287,6 +336,8 @@ func (m *Manifest) check() error {
 			}
 		}
 	}
+
+	m.findScriptArgParams()
 
 	streamArgs := map[string]bool{}
 	for i, in := range m.IO.Inputs {

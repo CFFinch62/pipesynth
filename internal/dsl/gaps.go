@@ -148,7 +148,7 @@ func (f *gapFinder) record(st stage, piped bool) {
 func (f *gapFinder) param(u *usage, name string, v value) {
 	typ := ""
 	switch v.kind {
-	case valString:
+	case valString, valArg: // a value given when the script runs is text until the tool says otherwise
 		typ = "string"
 	case valRegex:
 		typ = "regex"

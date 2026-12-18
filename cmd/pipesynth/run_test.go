@@ -94,9 +94,18 @@ func TestRun(t *testing.T) {
 		t.Errorf("one line in common: %q %d", out, code)
 	}
 	for _, args := range [][]string{{both, "data.txt"}, {sorted, "data.txt"}} {
-		if out, errOut, code := run("", args...); out != "" || code != 1 || !strings.Contains(errOut, "file argument") {
+		if out, errOut, code := run("", args...); out != "" || code != 1 || !strings.Contains(errOut, "argument") {
 			t.Errorf("%v: %q %q %d", args, out, errOut, code)
 		}
+	}
+
+	// Values for $1, $2 and so on are arguments too, checked by the script.
+	top := write("top.ps", "arg(1) | sort() | take($2)\n", 0o644)
+	if out, errOut, code := run("", top, "data.txt", "1"); out != "x\n" || errOut != "" || code != 0 {
+		t.Errorf("top: %q %q %d", out, errOut, code)
+	}
+	if out, errOut, code := run("", top, "data.txt", "x; id"); out != "" || code != 2 || !strings.Contains(errOut, "COUNT must be a whole number") {
+		t.Errorf("bad count: %q %q %d", out, errOut, code)
 	}
 
 	// A custom tool is found although its directory is not on PATH.

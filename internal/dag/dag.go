@@ -24,7 +24,7 @@ type File struct {
 
 	// Args is set in a part cut from a larger graph: the arguments the whole
 	// program takes, which the part must take too.
-	Args []string `json:"-"`
+	Args []Argument `json:"-"`
 }
 
 // Modes lists the optimization modes. "none" compiles a program as written.
@@ -46,7 +46,7 @@ type Graph struct {
 	Mode   string  // one of Modes
 	Nodes  []*Node // topological order, inputs before consumers
 
-	args []string
+	args []Argument
 }
 
 // NodeError is a problem with one node.
@@ -234,32 +234,7 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		failNode(n.ID, "output is never used by root %q", f.Root)
 	}
 	if g.args = f.Args; g.args == nil {
-		g.args = make([]string, highestArg(g.Nodes[:reachable]))
-		used := make([]bool, len(g.args))
-		for _, n := range g.Nodes[:reachable] {
-			if n.Manifest.Op != "SourceArg" {
-				continue
-			}
-			i := n.Params["index"].(int) - 1
-			used[i] = true
-			name, _ := n.Params["name"].(string)
-			switch {
-			case name == "":
-			case !validArgName.MatchString(name):
-				failNode(n.ID, "the name %q must be letters, digits and '_', starting with a letter", name)
-			case g.args[i] != "" && g.args[i] != name:
-				failNode(n.ID, "arg(%d) is called %q here and %q elsewhere", i+1, name, g.args[i])
-			default:
-				g.args[i] = name
-			}
-		}
-		for i, name := range g.args {
-			if !used[i] {
-				fail("the script would take %d arguments, but nothing reads arg(%d)", len(g.args), i+1)
-			} else if j := slices.Index(g.args, name); name != "" && j < i {
-				fail("arg(%d) and arg(%d) are both called %q", j+1, i+1, name)
-			}
-		}
+		g.args = findArguments(g.Nodes[:reachable], fail, failNode)
 	}
 	stdin := ""
 	a := adapter{reg: reg, taken: nodes, made: map[*Node]*Node{}}
@@ -284,25 +259,109 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 
 var validArgName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
-// highestArg returns the highest argument that nodes read.
-func highestArg(nodes []*Node) int {
-	highest := 0
-	for _, n := range nodes {
-		if n.Manifest.Op == "SourceArg" {
-			i, _ := n.Params["index"].(int)
-			highest = max(highest, i)
+// Argument describes one argument of the compiled script.
+type Argument struct {
+	// Name is what the script calls it when it says how to run it: the name
+	// the program gives, or else the parameter it is the value of. A file that
+	// the program does not name has "".
+	Name string
+	// Kind is the type of the parameters it is given to: "path", "int",
+	// "regex" or "string". A file that an arg source reads is a path.
+	Kind string
+	// Min is the lowest value an int may have.
+	Min int
+}
+
+var kindWords = map[string]string{"path": "a file or folder", "int": "a whole number", "regex": "a pattern", "string": "text"}
+
+// findArguments works out the arguments a script takes from the arg sources
+// and from the parameters that are given $1, $2 and so on.
+func findArguments(nodes []*Node, fail func(string, ...any), failNode func(string, string, ...any)) []Argument {
+	var args []Argument
+	var used, named []bool
+	use := func(n *Node, index int, kind string, min int, name string, explicit bool) {
+		for len(args) < index {
+			args, used, named = append(args, Argument{}), append(used, false), append(named, false)
+		}
+		a, i := &args[index-1], index-1
+		switch {
+		case !used[i]:
+			a.Kind = kind
+		case a.Kind != kind:
+			failNode(n.ID, "$%d is %s here and %s elsewhere", index, kindWords[kind], kindWords[a.Kind])
+		}
+		used[i], a.Min = true, max(a.Min, min)
+		switch {
+		case name == "" || named[i] && !explicit:
+		case !validArgName.MatchString(name):
+			failNode(n.ID, "the name %q must be letters, digits and '_', starting with a letter", name)
+		case named[i] && a.Name != name:
+			failNode(n.ID, "argument %d is called %q here and %q elsewhere", index, name, a.Name)
+		case explicit:
+			a.Name, named[i] = name, true
+		case a.Name == "":
+			a.Name = name
 		}
 	}
-	return highest
+	for _, n := range nodes {
+		if n.Manifest.Op == "SourceArg" {
+			name, _ := n.Params["name"].(string)
+			use(n, n.Params["index"].(int), "path", 0, name, true)
+		}
+		for i := range n.Manifest.Params {
+			p := &n.Manifest.Params[i]
+			if arg, ok := n.Params[p.Name].(registry.ScriptArg); ok {
+				min := 0
+				if p.Type == "int" {
+					if min = 1; p.Min != nil { // as registry.Param.Parse checks
+						min = *p.Min
+					}
+				}
+				use(n, arg.Index, p.Type, min, p.Name, false)
+			}
+		}
+	}
+	for i, a := range args {
+		if !used[i] {
+			fail("the script would take %d arguments, but nothing uses argument %d", len(args), i+1)
+			continue
+		}
+		for j, b := range args[:i] {
+			if a.Name == "" || a.Name != b.Name {
+				continue
+			}
+			if named[i] && named[j] {
+				fail("arguments %d and %d are both called %q", j+1, i+1, a.Name)
+			} else { // names taken from parameters: tell them apart by number
+				if !named[j] {
+					args[j].Name = fmt.Sprintf("%s%d", b.Name, j+1)
+				}
+				if !named[i] {
+					args[i].Name = fmt.Sprintf("%s%d", a.Name, i+1)
+				}
+			}
+			break
+		}
+	}
+	return args
 }
 
 // Args is the number of arguments the compiled script takes: the files that
-// arg sources read.
+// arg sources read, and the values of parameters given as $1, $2 and so on.
 func (g *Graph) Args() int { return len(g.args) }
 
-// ArgNames returns the name the program gives each argument, or "" for one it
-// does not name.
-func (g *Graph) ArgNames() []string { return slices.Clone(g.args) }
+// Arguments describes each argument of the compiled script.
+func (g *Graph) Arguments() []Argument { return slices.Clone(g.args) }
+
+// ArgNames returns the name of each argument, or "" for a file that the
+// program does not name.
+func (g *Graph) ArgNames() []string {
+	names := make([]string, len(g.args))
+	for i, a := range g.args {
+		names[i] = a.Name
+	}
+	return names
+}
 
 // Upto returns the part of the graph that node id depends on, with that node as
 // the root and the output on stdout. Running it shows what flows out of the node.
@@ -352,6 +411,8 @@ func (g *Graph) File() File {
 			switch v := v.(type) {
 			case int:
 				fn.Params[name] = float64(v)
+			case registry.ScriptArg:
+				fn.Params[name] = map[string]any{"arg": float64(v.Index)}
 			case []string:
 				words := make([]any, len(v))
 				for i, w := range v {

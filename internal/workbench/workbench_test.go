@@ -614,8 +614,46 @@ func TestProbeWithArgs(t *testing.T) {
 	}
 	for _, args := range [][]string{nil, {"-one"}, {"-one", ""}} {
 		var e struct{ Error string }
-		if code := call(t, s, "probe", request{Source: src, Node: c.Root, Args: args}, &e); code != http.StatusUnprocessableEntity || !strings.Contains(e.Error, "arg(") {
+		if code := call(t, s, "probe", request{Source: src, Node: c.Root, Args: args}, &e); code != http.StatusUnprocessableEntity || !strings.Contains(e.Error, "argument") {
 			t.Errorf("%q: %d %q", args, code, e.Error)
 		}
+	}
+}
+
+func TestValueArgs(t *testing.T) {
+	dir := chdir(t)
+	os.WriteFile(filepath.Join(dir, "fruit"), []byte("fig\napple\navocado\n"), 0o644)
+	s := newServer(t, "")
+	src := "arg(1) | match($2) | sort() | take($3)\n"
+	var c compiled
+	call(t, s, "compile", request{Source: src}, &c)
+	if !c.OK || !reflect.DeepEqual(c.ArgNames, []string{"", "pattern", "count"}) || !reflect.DeepEqual(c.ArgKinds, []string{"path", "regex", "int"}) {
+		t.Fatalf("%q %q %v", c.ArgNames, c.ArgKinds, c.Errors)
+	}
+	// The form shows an argument as the program writes it, and sets it so.
+	take := nodeFor(t, c, "take")
+	if take.Values["count"] != "$3" || !reflect.DeepEqual(take.Params, []string{"count=$3"}) {
+		t.Errorf("take: %+v", take)
+	}
+	var res map[string]string
+	edit := request{Source: "stdin() | take(3)\n", Edit: dsl.Edit{Op: "set", Node: "take", Params: map[string]any{"count": "$1"}}}
+	if code := call(t, s, "edit", edit, &res); code != 200 || res["source"] != "stdin() | take(count=$1)\n" {
+		t.Errorf("%d %q", code, res)
+	}
+
+	var p probed
+	call(t, s, "probe", request{Source: src, Node: c.Root, Args: []string{"fruit", "^a", "1"}}, &p)
+	if p.Error != "" || p.Count != 1 || p.Records[0].Text != "apple" {
+		t.Errorf("root: %+v", p)
+	}
+	// A pipe before take needs no count; a bad value is reported as the
+	// script reports it.
+	call(t, s, "probe", request{Source: src, Node: "match", Args: []string{"fruit", "^a", ""}}, &p)
+	if p.Error != "" || p.Count != 2 {
+		t.Errorf("match: %+v", p)
+	}
+	call(t, s, "probe", request{Source: src, Node: c.Root, Args: []string{"fruit", "^a", "many"}}, &p)
+	if p.ExitCode != 2 || !strings.Contains(p.Error, "COUNT must be a whole number") {
+		t.Errorf("bad count: %+v", p)
 	}
 }

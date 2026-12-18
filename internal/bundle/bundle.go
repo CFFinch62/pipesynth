@@ -100,7 +100,7 @@ func collect(g *dag.Graph) (*Info, []file, error) {
 		case "SourceStdin":
 			info.Stdin = true
 		case "SourceFile":
-			if p := n.Params["path"].(string); !slices.Contains(info.Files, p) {
+			if p, ok := n.Params["path"].(string); ok && !slices.Contains(info.Files, p) {
 				info.Files = append(info.Files, p)
 			}
 		case "SourceExec":

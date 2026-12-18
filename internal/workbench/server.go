@@ -230,6 +230,9 @@ func functions(reg *registry.Registry) []function {
 			p := &m.Params[i]
 			labels[i] = p.TypeLabel()
 			label := strings.TrimPrefix(labels[i], p.Name+":") // the form shows the name already
+			if p.TakesScriptArg() {
+				label += " · or $1, $2, … for an argument of the script"
+			}
 			f.Params = append(f.Params, param{p.Name, p.Type, label, p.Required, p.Default, p.Enum, p.Min})
 		}
 		f.Signature = m.DSLName + "(" + strings.Join(labels, ", ") + ")"

@@ -33,7 +33,7 @@ join(users, tx)
 
 Regexes are written `/like this/`, and everything after `#` is a comment. Section 5.2 of the plan has the full rules. Tools that generate pipelines can write them as JSON graphs instead; [examples/](examples/) has five programs in both forms, with sample data to run them on.
 
-The compiler rejects unknown or badly typed parameters, unused streams, and inputs that are not sorted the way a tool needs. To choose a file when the script runs, read it with `arg(1)` instead of `file("x")`: the script then takes the file as its first argument, as in `./words.sh essay.txt`. If a file is already sorted, say so with `file("x", sorted=true)`, adding `sorted_col` if it is sorted by a column.
+The compiler rejects unknown or badly typed parameters, unused streams, and inputs that are not sorted the way a tool needs. A script can take arguments: `arg(1)` reads the file named by the first, and `$2` in place of a value, as in `take($2)`, takes it from the second, so that `./words.sh essay.txt 10` works on any text. The script checks each value before it runs, and a value is never run as code. If a file is already sorted, say so with `file("x", sorted=true)`, adding `sorted_col` if it is sorted by a column.
 
 File names travel as NUL-terminated records, and the compiler converts them to lines and back as stages need. A newline inside a name shows up as a NUL byte in line output, so the name stays one record.
 

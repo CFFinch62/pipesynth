@@ -80,7 +80,7 @@ func Open(path string) (*Pipeline, error) {
 		return nil, err
 	}
 	if g.Args() > 0 {
-		return nil, fmt.Errorf("%s reads file arguments with arg(), which a pipeline opened this way is not given; name the files in the program", path)
+		return nil, fmt.Errorf("%s takes arguments, which a pipeline opened this way is not given; write the files and values in the program", path)
 	}
 	if g, _, err = opt.Optimize(g, reg); err != nil {
 		return nil, err

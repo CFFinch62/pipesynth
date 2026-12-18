@@ -228,21 +228,28 @@ pear	1</span></code></pre></li>
   <tr><th>Source</th><th>Reads</th></tr>
   <tr><td><code>stdin()</code></td><td>The script's standard input.</td></tr>
   <tr><td><code>file("data.tsv")</code></td><td>A file. Relative paths are relative to the folder the script runs in.</td></tr>
-  <tr><td><code>arg(1)</code></td><td>The file named by the script's first argument; <code>arg(2)</code> reads the second, and so on. See <a href="#args">Files as arguments</a>.</td></tr>
+  <tr><td><code>arg(1)</code></td><td>The file named by the script's first argument; <code>arg(2)</code> reads the second, and so on. See <a href="#args">Arguments of the script</a>.</td></tr>
   <tr><td><code>dir("photos", glob="*.jpg")</code></td><td>The paths of regular files below a folder.</td></tr>
   <tr><td><code>exec("git log --format=%an")</code></td><td>The output of a shell command. The command is code: never build it from untrusted text.</td></tr>
 </table>
 
-<h4 id="args">Files as arguments</h4>
-<p><code>file("today.log")</code> fixes the file's name in the script. To choose the file each time the script runs, read it with <code>arg</code> instead:</p>
+<h4 id="args">Arguments of the script</h4>
+<p><code>file("today.log")</code> and <code>take(10)</code> fix the file and the number in the script. To choose them each time the script runs, make them arguments: read the file with <code>arg</code>, and write <code>$2</code> where the number goes.</p>
 <pre><code><span class="c"># words.ps: the most common words in a text</span>
 arg(1) | tr("A-Z", "a-z") | extract(/[a-z]+/) | sort() | count_adjacent()
-  | sort(col=2, numeric=true, desc=true) | take(10)</code></pre>
+  | sort(col=2, numeric=true, desc=true) | take($2)</code></pre>
 <pre><code>./pipesynth build -o words.sh words.ps
-./words.sh essay.txt
-./words.sh ~/notes/draft.txt</code></pre>
-<p>A program that reads <code>arg(1)</code> and <code>arg(2)</code> becomes a script that takes exactly two files; run with a different number, it prints how to call it and exits with status 2. Every argument up to the highest must be read somewhere, and one may be read more than once. <code>arg</code> takes the same options as <code>file</code>, such as <code>sorted=true</code>.</p>
-<p>Give an argument a name to make the script say what it wants: with <code>arg(1, name="text")</code>, a script run without its file prints <code>usage: words.sh TEXT</code> where it would have printed <code>usage: words.sh FILE1</code>. The workbench shows the name beside the argument's box.</p>
+./words.sh essay.txt 10
+./words.sh ~/notes/draft.txt 3</code></pre>
+<p><code>arg(1)</code> reads the file named by the first argument and takes the same options as <code>file</code>, such as <code>sorted=true</code>. <code>$1</code>, <code>$2</code> and so on stand for the value of a parameter. A script takes exactly as many arguments as the program uses; run with a different number, it prints how to call it and exits with status 2. Every argument up to the highest must be used somewhere, and one may be used more than once.</p>
+<p>The script checks each value before it runs anything: a number must be a whole number in the parameter's range, and a pattern or text must be one line. A bad value is refused with a message such as <code>words.sh: COUNT must be a whole number, at least 0</code>, also with status 2. A value is only ever data: nothing in it is run as a command or read as an option, whatever characters it holds.</p>
+<p>Not every parameter can be an argument. These can:</p>
+<ul>
+  <li>whole numbers, such as <code>take(count=$1)</code> and <code>skip($1)</code>;</li>
+  <li>patterns, text and paths that the tool takes as a word of its own, such as <code>match($1)</code>, <code>extract($1)</code>, <code>dir($1)</code> and <code>tr($1, $2)</code>.</li>
+</ul>
+<p>The rest must be written in the program: columns, true-or-false options and delimiters, because the compiler's checks depend on them, and anything that is code, such as the expression of <code>select</code>, the command of <code>exec</code> and the pattern of <code>replace</code>. The <a href="#reference">function reference</a> marks each parameter that can be an argument.</p>
+<p>The script names each argument when it says how to call it: a value by its parameter, such as <code>COUNT</code>, and a file as <code>FILE1</code> unless the program names it, as in <code>arg(1, name="text")</code>. For the program above with that name, the line is <code>usage: words.sh TEXT COUNT</code>.</p>
 
 <p>Layout is up to you. A statement continues onto the next line when a line ends with <code>|</code> or the next one starts with it, and line breaks inside parentheses and brackets are ignored. Everything after <code>#</code> on a line is a comment. These two programs are the same:</p>
 <pre><code>stdin() | sort() | take(3)
@@ -369,7 +376,7 @@ fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacen
   <li><strong>Program</strong>, top left: the text of the program.</li>
   <li><strong>Problems</strong>, below it: errors, with their line and column. Click one to go to it.</li>
   <li><strong>Sample input</strong>, bottom left: the text that <code>stdin()</code> reads when you look at a pipe. <strong>Load file…</strong> fills it from a file of up to 16 MiB. The browser remembers the sample for each program.</li>
-  <li><strong>Files for <code>arg()</code></strong>: if the program reads <a href="#args">files as arguments</a>, a box for each appears under the program. Name an example file in each, relative to the folder the workbench started in, so that pipes have data to show. A pipe that does not depend on a file works without its name.</li>
+  <li><strong>Arguments</strong>: if the script will take <a href="#args">arguments</a>, a box for each appears under the program. Give an example in each, so that pipes have data to show: a file's name, relative to the folder the workbench started in, or a value. A pipe that does not depend on an argument works without it. In a stage's form, write <code>$1</code> as a parameter's value to make it an argument.</li>
   <li><strong>Graph</strong>, top right: the program's stages, from the sources at the top to the output at the bottom.</li>
   <li><strong>Inspector</strong>, bottom right: whatever you click in the graph: a pipe's data, a stage's settings, or a tool's code.</li>
 </ul>
@@ -476,16 +483,16 @@ sorted
 <h3 id="run">Running without a script</h3>
 <p>While you are still writing a program, <code>run</code> compiles it and runs it in one step, leaving no script behind:</p>
 <pre><code>./pipesynth run top.ps &lt; fruit.txt
-./pipesynth run words.ps essay.txt        <span class="c"># files for arg(1), arg(2), ... follow the program</span>
+./pipesynth run words.ps essay.txt        <span class="c"># the script's arguments follow the program</span>
 ./pipesynth run -tools tools visits.ps    <span class="c"># custom tools are found without being on PATH</span></code></pre>
-<p>It behaves as the script would: the same input, output and exit status. It takes <code>-mode</code> as <code>build</code> does. If a file's name starts with <code>-</code>, put <code>--</code> before the files.</p>
+<p>It behaves as the script would: the same input, output and exit status. It takes <code>-mode</code> as <code>build</code> does. If an argument starts with <code>-</code>, put <code>--</code> before the arguments.</p>
 
 <h3 id="running">Running scripts</h3>
-<p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments, unless the program reads <a href="#args">files as arguments</a> with <code>arg()</code>. Its exit status says whether it worked:</p>
+<p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments, unless the program gives it <a href="#args">arguments</a> with <code>arg()</code> or <code>$1</code>. Its exit status says whether it worked:</p>
 <table>
   <tr><th>Exit status</th><th>Meaning</th></tr>
   <tr><td>0</td><td>Every stage succeeded.</td></tr>
-  <tr><td>2</td><td>The script takes files as arguments and was given the wrong number. It says how to call it.</td></tr>
+  <tr><td>2</td><td>The script takes arguments and was given the wrong number of them, or a value it cannot use. It says what it wants.</td></tr>
   <tr><td>127</td><td>A tool the script needs is not installed. The script checks before starting and lists the missing ones.</td></tr>
   <tr><td>Anything else</td><td>A stage failed, for example because an input file is missing. Its error message is on standard error.</td></tr>
 </table>
@@ -506,7 +513,7 @@ sorted
   <tr><td><code>smallest</code></td><td>Everything except the extra sort memory, for machines where memory is tight.</td></tr>
   <tr><td><code>none</code></td><td>Nothing: the script runs the stages exactly as written.</td></tr>
 </table>
-<p>To see the difference on your own data, run <code>./pipesynth bench top.ps</code> in the folder with the data; a program that reads standard input needs <code>-stdin FILE</code>, and one that reads <code>arg()</code> takes its files after the program. It runs both versions several times, compares time, memory and script size, and fails if their outputs differ. It compares the output instead of writing <code>emit</code>'s file. Because it runs the program repeatedly, a program with <code>tee</code>, <code>parallel</code>, <code>exec</code> or a custom tool only runs with <code>-force</code>.</p>
+<p>To see the difference on your own data, run <code>./pipesynth bench top.ps</code> in the folder with the data; a program that reads standard input needs <code>-stdin FILE</code>, and one that takes arguments is given them after the program. It runs both versions several times, compares time, memory and script size, and fails if their outputs differ. It compares the output instead of writing <code>emit</code>'s file. Because it runs the program repeatedly, a program with <code>tee</code>, <code>parallel</code>, <code>exec</code> or a custom tool only runs with <code>-force</code>.</p>
 
 <!-- ============================================================ -->
 <h2 id="tools">Custom tools</h2>
@@ -544,13 +551,13 @@ PATH="$PWD/tools/shout:$PATH" ./visits.sh</code></pre>
 tar -xzf visits.tar.gz &amp;&amp; ./visits/run.sh</code></pre>
 <ul>
   <li><code>run.sh</code> is the script. It runs the tools from the bundle's <code>bin/</code> folder by their full path, so <code>PATH</code> does not matter, and the folder can be moved.</li>
-  <li><code>bundle.json</code> describes it for other programs: what it reads, how many files it takes as arguments, where its output goes, the system tools it needs, and a checksum for each custom tool.</li>
+  <li><code>bundle.json</code> describes it for other programs: what it reads, the arguments it takes, where its output goes, the system tools it needs, and a checksum for each custom tool.</li>
 </ul>
 <p>The target still needs bash and the GNU tools; <code>run.sh</code> names any that are missing before it starts. Building fails if a custom tool has not been compiled, and warns if one needs shared libraries; compile C tools with <code>-static</code> if the target machine may differ.</p>
 
 <!-- ============================================================ -->
 <h2 id="hosts">Calling from other programs</h2>
-<p>Programs in other languages can run pipelines directly, passing data in memory. Both ways below accept a <code>.ps</code> program, a <code>.json</code> graph, or a compiled script such as a bundle's <code>run.sh</code>. Each run still starts bash and the pipeline's tools, which takes a few milliseconds for a small pipeline. A program that reads <a href="#args">files as arguments</a> cannot be opened this way; name its files with <code>file()</code>.</p>
+<p>Programs in other languages can run pipelines directly, passing data in memory. Both ways below accept a <code>.ps</code> program, a <code>.json</code> graph, or a compiled script such as a bundle's <code>run.sh</code>. Each run still starts bash and the pipeline's tools, which takes a few milliseconds for a small pipeline. A program that takes <a href="#args">arguments</a> cannot be opened this way; write its files and values in the program.</p>
 
 <h3>Python, through the C library</h3>
 <pre><code>go build -buildmode=c-shared -o libpipesynth.so ./cmd/libpipesynth</code></pre>
@@ -590,7 +597,7 @@ client.close();</code></pre>
   ]
 }</code></pre>
 <ul>
-  <li><code>nodes</code> lists the stages. <code>op</code> is the function's operator name, shown beside each function in the <a href="#reference">reference</a>; <code>inputs</code> names the nodes it reads, in order; <code>params</code> uses the same parameter names as the language.</li>
+  <li><code>nodes</code> lists the stages. <code>op</code> is the function's operator name, shown beside each function in the <a href="#reference">reference</a>; <code>inputs</code> names the nodes it reads, in order; <code>params</code> uses the same parameter names as the language. A value that the script takes as an <a href="#args">argument</a>, written <code>$2</code> in the language, is <code>{"arg": 2}</code> here.</li>
   <li><code>root</code> is the node whose output is the result. <code>output</code>, if given, is a file to write instead of standard output, and <code>mode</code> an optimizer mode.</li>
 </ul>
 <p>The folder <code>examples/</code>, in the source and in each release, has five programs in both forms.</p>

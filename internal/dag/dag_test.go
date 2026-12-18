@@ -186,7 +186,7 @@ func TestArgs(t *testing.T) {
 
 	// An argument that nothing reads would have to be given all the same.
 	_, err = build(t, arg("x", 3)+`,`+arg("y", 1)+`,{"id":"r","op":"ZipStreams","inputs":["x","y"]}`)
-	if err == nil || !strings.Contains(err.Error(), "3 arguments, but nothing reads arg(2)") {
+	if err == nil || !strings.Contains(err.Error(), "3 arguments, but nothing uses argument 2") {
 		t.Errorf("gap: %v", err)
 	}
 	// Names: one per argument, given at any of its uses.
@@ -202,8 +202,8 @@ func TestArgs(t *testing.T) {
 		t.Errorf("names of a part: %v", err)
 	}
 	for nodes, want := range map[string]string{
-		named("x", 1, "a") + `,` + named("y", 1, "b") + zip:  `arg(1) is called "b" here and "a" elsewhere`,
-		named("x", 1, "a") + `,` + named("y", 2, "a") + zip:  `arg(1) and arg(2) are both called "a"`,
+		named("x", 1, "a") + `,` + named("y", 1, "b") + zip:  `argument 1 is called "b" here and "a" elsewhere`,
+		named("x", 1, "a") + `,` + named("y", 2, "a") + zip:  `arguments 1 and 2 are both called "a"`,
 		named("x", 1, "2x") + `,` + named("y", 2, "a") + zip: `the name "2x" must be`,
 	} {
 		if _, err := build(t, nodes); err == nil || !strings.Contains(err.Error(), want) {

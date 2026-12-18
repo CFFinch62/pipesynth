@@ -8,6 +8,6 @@
     {"id": "grouped", "op": "Sort", "inputs": ["words"]},
     {"id": "counts", "op": "CountAdjacent", "inputs": ["grouped"]},
     {"id": "ranked", "op": "Sort", "inputs": ["counts"], "params": {"col": 2, "numeric": true, "desc": true}},
-    {"id": "top", "op": "TakeFirst", "inputs": ["ranked"], "params": {"count": 10}}
+    {"id": "top", "op": "TakeFirst", "inputs": ["ranked"], "params": {"count": {"arg": 2}}}
   ]
 }

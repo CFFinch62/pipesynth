@@ -56,6 +56,7 @@ type compiled struct {
 	Gaps     []gapInfo    `json:"gaps"`      // functions no tool provides; the graph has placeholders for them
 	Args     int          `json:"args"`      // files the script takes as arguments, which arg sources read
 	ArgNames []string     `json:"arg_names"` // what the program calls each, or ""
+	ArgKinds []string     `json:"arg_kinds"` // path, int, regex or string
 	graph    *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
 	reg      *registry.Registry
 	gapOps   map[string]bool
@@ -88,7 +89,7 @@ func (s *Server) compile(req *request) (any, error) {
 // graph, compiled with a placeholder for each of them, so the page can show
 // where the gaps are and probe the pipes that lead to them.
 func (s *Server) compileSource(src string, optimize bool) *compiled {
-	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, ArgNames: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
+	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, ArgNames: []string{}, ArgKinds: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
 	name := s.programName()
 	reg := s.registry()
 	g, pos, err := dsl.CompileWithPositions(name, src, reg)
@@ -123,6 +124,9 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 		c.OK = true
 	}
 	c.graph, c.reg, c.Root, c.Output, c.Args, c.ArgNames = g, reg, g.Root.ID, g.Output, g.Args(), g.ArgNames()
+	for _, a := range g.Arguments() {
+		c.ArgKinds = append(c.ArgKinds, a.Kind)
+	}
 	streams, args := dsl.Outline(src, pos)
 	c.Streams = append(c.Streams, streams...)
 	for _, n := range g.Nodes {
@@ -190,6 +194,9 @@ func formValues(n *dag.Node) map[string]any {
 				quoted[j] = dsl.Quote(w)
 			}
 			v = "[" + strings.Join(quoted, ", ") + "]"
+		}
+		if arg, isArg := v.(registry.ScriptArg); isArg {
+			v = arg.String() // as the program writes it
 		}
 		values[p.Name] = v
 	}
@@ -289,11 +296,22 @@ func (s *Server) probe(req *request) (any, error) {
 	}
 	// Every argument is needed, even for a part that reads only some.
 	if len(req.Args) != cut.Args() {
-		return nil, fmt.Errorf("the program reads %d file argument(s) with arg(), and %d came with the request", cut.Args(), len(req.Args))
+		return nil, fmt.Errorf("the program takes %d argument(s), and %d came with the request", cut.Args(), len(req.Args))
 	}
 	for _, n := range cut.Nodes {
-		if i, ok := n.Params["index"].(int); ok && n.Manifest.Op == "SourceArg" && req.Args[i-1] == "" {
-			return nil, fmt.Errorf("name the file that arg(%d) reads, in the box under the program", i)
+		used := []int{}
+		if i, ok := n.Params["index"].(int); ok && n.Manifest.Op == "SourceArg" {
+			used = append(used, i)
+		}
+		for _, v := range n.Params {
+			if arg, ok := v.(registry.ScriptArg); ok {
+				used = append(used, arg.Index)
+			}
+		}
+		for _, i := range used {
+			if req.Args[i-1] == "" {
+				return nil, fmt.Errorf("give argument %d a value to try, in its box under the program", i)
+			}
 		}
 	}
 	var path []string // directories of the custom tools the probe runs

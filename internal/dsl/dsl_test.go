@@ -245,6 +245,7 @@ func FuzzCompile(f *testing.F) {
 		}
 		f.Add(string(src))
 	}
+	f.Add("arg(1, name=\"log\") | match($2) | skip($3) | take($3)")
 	f.Add("@opt mode = \"fastest\"\nstream a = stdin() | parallel([\"x\",])\na | emit(\"o\")\n|")
 	reg := core(f)
 	f.Fuzz(func(t *testing.T, src string) {

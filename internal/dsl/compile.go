@@ -327,6 +327,12 @@ func (l *lowerer) call(st stage, id, pipedID string, piped bool) bool {
 
 // checkValue returns what is wrong with a value, or "".
 func checkValue(p *registry.Param, v value) string {
+	if v.kind == valArg {
+		if _, err := p.Parse(v.data); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
 	if p.Type == "regex" && v.kind != valRegex {
 		return "must be a regex written as /.../"
 	}

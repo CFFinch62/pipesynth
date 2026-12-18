@@ -17,7 +17,7 @@ import (
 )
 
 // arguments are the files to name when running an example that reads arg().
-var arguments = map[string][]string{"common_words": {"essay.txt"}}
+var arguments = map[string][]string{"common_words": {"essay.txt", "10"}}
 
 func TestExamplesRun(t *testing.T) {
 	programs, _ := filepath.Glob("*.ps")

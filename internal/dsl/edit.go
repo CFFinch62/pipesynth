@@ -498,6 +498,17 @@ func (ed *editor) delete(e Edit) (string, error) {
 // as strings; numbers may come as strings or numbers; bools as bools. A command
 // is written as the language's own list syntax, such as ["sha256sum", "-b"].
 func Literal(p *registry.Param, v any) (string, error) {
+	// $1 and so on stand for a value given when the script runs. That is how
+	// the workbench's form shows one, so it is also how the form sets one.
+	if s, ok := v.(string); ok && p.TakesScriptArg() && scriptArgRE.MatchString(s) {
+		return s, nil
+	}
+	if arg, ok := registry.AsScriptArg(v); ok { // as a graph holds one
+		if _, err := p.Parse(arg); err != nil {
+			return "", err
+		}
+		return arg.String(), nil
+	}
 	switch p.Type {
 	case "bool":
 		b, ok := v.(bool)
@@ -531,6 +542,8 @@ func Literal(p *registry.Param, v any) (string, error) {
 	}
 	return Quote(s), nil
 }
+
+var scriptArgRE = regexp.MustCompile(`^\$[1-9][0-9]?$`)
 
 // regexLiteral writes a regex between slashes. The lexer reads \/ as a slash
 // and keeps every other escape as it is, so a slash is written \/ and other
