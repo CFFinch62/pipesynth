@@ -52,7 +52,7 @@ Click a stage to change its parameters or the streams it reads, or to delete it;
 
 A function that no tool provides shows in amber, and the rest of the graph still works, so you can see the records the missing tool would get. Click it to open the Gap Builder, which shows what the program needs from the tool and starts it in C or Python, as `gaps` does (below), in `tools/` or the directory `-tools` names. Click the stage again for its code: edit it, **Build** it with `cc` (Python is syntax-checked), and **Test with the sample** to run the program through it. Clicking a compiler message selects its line. A tool that is not built has a dashed border. An exported script finds custom tools on `PATH`, or use a bundle.
 
-**Run** shows the whole program's output for the sample input and the arguments you give; **Copy command** copies the `pipesynth run` command with those arguments. **Save** writes the program; **Export script** writes the optimized script. The page is served on 127.0.0.1 only, and its address includes a secret token, because the workbench runs commands.
+**New** starts a new program and **Open…** opens another, so `./pipesynth workbench` with no file is enough to begin. **Run** shows the whole program's output for the sample input and the arguments you give; **Copy command** copies the `pipesynth run` command with those arguments. **Save** writes the program; **Export script** writes the optimized script. The page is served on 127.0.0.1 only, and its address includes a secret token, because the workbench runs commands.
 
 ## In VS Code
 

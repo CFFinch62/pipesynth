@@ -423,6 +423,9 @@ dialog input {
   background: var(--bg);
   color: var(--text);
 }
+.ask-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.ask-list button { display: block; width: 100%; text-align: left; font: 13px var(--mono); padding: 5px 8px; border: 0; border-radius: 0; background: none; color: var(--text); cursor: pointer; }
+.ask-list button:hover, .ask-list button:focus-visible { background: var(--bg); }
 .ask-error { color: var(--error); font-size: 12.5px; min-height: 1.2em; margin: 6px 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 

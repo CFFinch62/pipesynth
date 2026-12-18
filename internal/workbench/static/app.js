@@ -1189,11 +1189,18 @@ function updateDirty() {
   document.title = `${state.path || "untitled"} · PipeSynth workbench`;
 }
 
-function ask(label, value, check) {
-  const dialog = $("ask"), input = $("ask-input"), error = $("ask-error");
+// ask asks for one line of text. choices, if given, are listed under the box:
+// clicking one answers with it.
+function ask(label, value, check, choices = []) {
+  const dialog = $("ask"), input = $("ask-input"), error = $("ask-error"), list = $("ask-list");
   $("ask-label").textContent = label;
   input.value = value;
   error.textContent = "";
+  list.hidden = choices.length === 0;
+  list.replaceChildren(...choices.map((c) => el("li", {}, el("button", {
+    type: "button",
+    onclick: () => { input.value = c; $("ask-ok").click(); },
+  }, c))));
   return new Promise((resolve) => {
     const onClose = () => {
       dialog.removeEventListener("close", onClose);
@@ -1228,6 +1235,42 @@ async function save() {
   } catch (err) {
     setStatus("Not saved: " + err.message, "bad");
   }
+}
+
+// leave makes another program, or a new one for "", the one being edited,
+// and loads the page again for it. Changes that are not saved are lost only
+// if the user agrees.
+let leaving = false;
+async function leave(path) {
+  const untouched = !state.path && ui.source.value === STARTER; // a new program, as it was given
+  if ((ui.source.value !== state.saved && !untouched) || state.drafts.size) {
+    const what = state.drafts.size && ui.source.value === state.saved ? "A tool" : state.path || "This program";
+    if (!confirm(`${what} has changes that are not saved. Discard them?`)) return;
+  }
+  try {
+    await api("open", { path });
+  } catch (err) {
+    setStatus("Not opened: " + err.message, "bad");
+    return;
+  }
+  leaving = true; // the page's own warning about unsaved changes has been given
+  location.reload();
+}
+
+async function openProgram() {
+  let res;
+  try {
+    res = await api("files");
+  } catch (err) {
+    setStatus("Could not list the programs: " + err.message, "bad");
+    return;
+  }
+  const others = res.files.filter((f) => f !== res.current);
+  const label = others.length
+    ? "Open a program: choose one, or type a file name" + (res.more ? " (only the first of many are listed)" : "")
+    : "Open a program: type its file name (no other .ps files are in this folder)";
+  const path = await ask(label, "", (v) => (v.endsWith(".ps") ? "" : "The name must end in .ps"), others);
+  if (path) leave(path);
 }
 
 async function exportScript() {
@@ -1340,6 +1383,8 @@ $("export").addEventListener("click", exportScript);
 $("probe-all").addEventListener("click", probeAll);
 $("run-all").addEventListener("click", runAll);
 $("copy-command").addEventListener("click", copyCommand);
+$("new").addEventListener("click", () => leave(""));
+$("open").addEventListener("click", openProgram);
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();
@@ -1348,7 +1393,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("beforeunload", (e) => {
-  if (ui.source.value !== state.saved || state.drafts.size) e.preventDefault();
+  if (!leaving && (ui.source.value !== state.saved || state.drafts.size)) e.preventDefault();
 });
 
 start();

@@ -14,11 +14,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +82,8 @@ func New(opt Options) (*Server, error) {
 	s.mux.HandleFunc("/api/command", s.api(s.command))
 	s.mux.HandleFunc("/api/edit", s.api(s.edit))
 	s.mux.HandleFunc("/api/save", s.api(s.save))
+	s.mux.HandleFunc("/api/files", s.api(s.files))
+	s.mux.HandleFunc("/api/open", s.api(s.open))
 	s.mux.HandleFunc("/api/export", s.api(s.export))
 	s.mux.HandleFunc("/api/tool", s.api(s.tool))
 	s.mux.HandleFunc("/api/tool/create", s.api(s.createTool))
@@ -275,6 +280,85 @@ func (s *Server) save(req *request) (any, error) {
 	}
 	s.path = path
 	return map[string]string{"path": path}, nil
+}
+
+// maxListed limits the programs that files lists, and listDepth how far below
+// a folder it looks.
+const (
+	maxListed = 500
+	listDepth = 4
+)
+
+// files lists the programs the page offers to open: those in the folder the
+// workbench started in and below it, and those beside the open program.
+func (s *Server) files(*request) (any, error) {
+	s.mu.Lock()
+	current := s.path
+	s.mu.Unlock()
+	found := []string{}
+	more := false
+	walk := func(root string, depth int) {
+		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil // a folder that cannot be read is left out
+			}
+			name := d.Name()
+			if d.IsDir() {
+				if path != root && (strings.HasPrefix(name, ".") || name == "node_modules" || strings.Count(filepath.Clean(path), string(filepath.Separator)) >= depth) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if strings.HasSuffix(name, ".ps") && d.Type().IsRegular() && !slices.Contains(found, path) {
+				if len(found) >= maxListed {
+					more = true
+					return filepath.SkipAll
+				}
+				found = append(found, path)
+			}
+			return nil
+		})
+	}
+	walk(".", listDepth)
+	if dir := filepath.Dir(current); current != "" && dir != "." {
+		walk(dir, 0) // that folder only
+	}
+	for i, p := range found {
+		found[i] = filepath.Clean(p)
+	}
+	sort.Strings(found)
+	return map[string]any{"files": slices.Compact(found), "more": more, "current": current}, nil
+}
+
+// open makes another program the one the workbench edits; an empty path
+// starts a new one, which has no file until it is saved. The page then loads
+// its state again.
+func (s *Server) open(req *request) (any, error) {
+	if req.Path != "" {
+		if !strings.HasSuffix(req.Path, ".ps") {
+			return nil, errors.New("a program's file name ends in .ps")
+		}
+		st, err := os.Stat(req.Path)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, fmt.Errorf("there is no file %s", req.Path)
+		case err != nil:
+			return nil, err
+		case !st.Mode().IsRegular():
+			return nil, fmt.Errorf("%s is not a file", req.Path)
+		case st.Size() > maxBody:
+			return nil, fmt.Errorf("%s is too large to be a program", req.Path)
+		}
+		f, err := os.Open(req.Path) // so that a file that cannot be read is said now
+		if err != nil {
+			return nil, err
+		}
+		f.Close()
+	}
+	s.mu.Lock()
+	s.path = req.Path
+	s.mu.Unlock()
+	return map[string]string{"path": req.Path}, nil
 }
 
 // export compiles the program, optimized, and writes the script.

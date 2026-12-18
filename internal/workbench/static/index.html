@@ -18,6 +18,8 @@
   <div class="status" id="status" role="status"></div>
   <div class="actions">
     <a class="button" href="/guide" target="_blank" rel="noopener" title="Open the user guide in a new tab">Guide</a>
+    <button id="new" title="Start a new program">New</button>
+    <button id="open" title="Open another program">Open…</button>
     <button id="copy-command" title="Copy the command that runs this program with the arguments in the boxes">Copy command</button>
     <button id="save" title="Save the program (Ctrl+S)">Save</button>
     <button id="export" class="primary" title="Write the optimized script">Export script</button>
@@ -72,6 +74,7 @@
   <form method="dialog">
     <label id="ask-label" for="ask-input"></label>
     <input id="ask-input" autocomplete="off" spellcheck="false">
+    <ul class="ask-list" id="ask-list" hidden></ul>
     <p class="ask-error" id="ask-error"></p>
     <div class="dialog-actions">
       <button value="cancel" formnovalidate>Cancel</button>

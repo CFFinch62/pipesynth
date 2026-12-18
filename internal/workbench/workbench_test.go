@@ -735,3 +735,86 @@ func TestOptionalArgs(t *testing.T) {
 		t.Errorf("filled: %+v", p)
 	}
 }
+
+// New and Open change the program the workbench edits.
+func TestOpen(t *testing.T) {
+	dir := chdir(t)
+	for name, text := range map[string]string{
+		"a.ps": "stdin() | sort()\n", "sub/b.ps": "stdin() | count()\n", ".hidden/c.ps": "x", "node_modules/d.ps": "x",
+		"notes.txt": "x", "sub/deep/1/2/3/e.ps": "x",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := t.TempDir()
+	for _, name := range []string{"z.ps", "y.ps"} {
+		os.WriteFile(filepath.Join(other, name), []byte("stdin()\n"), 0o644)
+	}
+	s := newServer(t, "a.ps")
+	var listed struct {
+		Files   []string `json:"files"`
+		Current string   `json:"current"`
+	}
+	call(t, s, "files", request{}, &listed)
+	if want := []string{"a.ps", "sub/b.ps"}; !reflect.DeepEqual(listed.Files, want) || listed.Current != "a.ps" {
+		t.Errorf("listed %+v", listed)
+	}
+
+	var st struct {
+		Path, Source string
+		Exists       bool
+	}
+	if code := call(t, s, "open", request{Path: "sub/b.ps"}, nil); code != 200 {
+		t.Fatalf("open: %d", code)
+	}
+	if call(t, s, "state", request{}, &st); st.Path != "sub/b.ps" || st.Source != "stdin() | count()\n" || !st.Exists {
+		t.Errorf("after open: %+v", st)
+	}
+	// A save now goes to the opened program.
+	call(t, s, "save", request{Source: "stdin() | take(1)\n"}, nil)
+	if data, _ := os.ReadFile(filepath.Join(dir, "sub/b.ps")); string(data) != "stdin() | take(1)\n" {
+		t.Errorf("saved %q", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "a.ps")); string(data) != "stdin() | sort()\n" {
+		t.Errorf("the first program changed: %q", data)
+	}
+
+	// A program somewhere else can be opened by name, and its neighbours are then listed too.
+	away := filepath.Join(other, "z.ps")
+	call(t, s, "open", request{Path: away}, nil)
+	call(t, s, "files", request{}, &listed)
+	if want := []string{filepath.Join(other, "y.ps"), away, "a.ps", "sub/b.ps"}; !reflect.DeepEqual(listed.Files, want) {
+		t.Errorf("listed %v, want %v", listed.Files, want)
+	}
+
+	// What cannot be opened leaves the program as it is.
+	for _, bad := range []string{"notes.txt", "missing.ps", "sub"} {
+		if code := call(t, s, "open", request{Path: bad}, nil); code == 200 {
+			t.Errorf("opened %s", bad)
+		}
+	}
+	os.Mkdir(filepath.Join(dir, "folder.ps"), 0o755)
+	if code := call(t, s, "open", request{Path: "folder.ps"}, nil); code == 200 {
+		t.Error("opened a folder")
+	}
+	if call(t, s, "state", request{}, &st); st.Path != away {
+		t.Errorf("after refusals: %+v", st)
+	}
+
+	// New: no file until it is saved, and the save asks for a name.
+	call(t, s, "open", request{Path: ""}, nil)
+	if call(t, s, "state", request{}, &st); st.Path != "" || st.Exists || st.Source != "" {
+		t.Errorf("after new: %+v", st)
+	}
+	if code := call(t, s, "save", request{Source: "stdin()\n"}, nil); code == 200 {
+		t.Error("a new program was saved without a name")
+	}
+	if code := call(t, s, "save", request{Source: "stdin()\n", Path: "new.ps"}, nil); code != 200 {
+		t.Errorf("save as: %d", code)
+	}
+}
