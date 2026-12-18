@@ -18,6 +18,7 @@
   <div class="status" id="status" role="status"></div>
   <div class="actions">
     <a class="button" href="/guide" target="_blank" rel="noopener" title="Open the user guide in a new tab">Guide</a>
+    <button id="copy-command" title="Copy the command that runs this program with the arguments in the boxes">Copy command</button>
     <button id="save" title="Save the program (Ctrl+S)">Save</button>
     <button id="export" class="primary" title="Write the optimized script">Export script</button>
   </div>
@@ -52,6 +53,7 @@
     <div class="pane-head">
       <h2>Graph</h2>
       <span class="hint">Click a pipe to see its data, or a stage to change it.</span>
+      <button id="run-all" class="small" title="Run the whole program on the sample input and the arguments, and show its output">Run</button>
       <button id="probe-all" class="small">Count every pipe</button>
     </div>
     <div class="graph" id="graph"><svg id="svg" role="img" aria-label="Pipeline graph"></svg></div>

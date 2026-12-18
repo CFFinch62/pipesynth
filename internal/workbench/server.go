@@ -76,6 +76,7 @@ func New(opt Options) (*Server, error) {
 	s.mux.HandleFunc("/api/state", s.api(s.state))
 	s.mux.HandleFunc("/api/compile", s.api(s.compile))
 	s.mux.HandleFunc("/api/probe", s.api(s.probe))
+	s.mux.HandleFunc("/api/command", s.api(s.command))
 	s.mux.HandleFunc("/api/edit", s.api(s.edit))
 	s.mux.HandleFunc("/api/save", s.api(s.save))
 	s.mux.HandleFunc("/api/export", s.api(s.export))

@@ -1087,6 +1087,36 @@ function recordContent(r, end) {
   return out;
 }
 
+// runAll shows what the whole program writes: the data on the pipe into the
+// output. As everywhere in the workbench, no file is written.
+function runAll() {
+  if (!state.good?.root || stale()) {
+    setStatus("Fix the errors in the program first.", "bad");
+    return;
+  }
+  state.probes.delete(state.good.root); // run again, even if nothing has changed
+  select({ kind: "pipe", from: state.good.root, to: SINK });
+}
+
+// copyCommand puts the command that runs the program, with the arguments in
+// the boxes, on the clipboard.
+async function copyCommand() {
+  let res;
+  try {
+    res = await api("command", { source: ui.source.value, args: argFiles() });
+  } catch (err) {
+    setStatus("No command: " + err.message, "bad");
+    return;
+  }
+  const more = (res.stdin ? " It reads standard input, so add < and a file." : "") + (!state.path || ui.source.value !== state.saved ? " Save the program first." : "");
+  try {
+    await navigator.clipboard.writeText(res.command);
+    setStatus(`Copied: ${res.command}.${more}`, "ok");
+  } catch {
+    setStatus(`Run it with: ${res.command}.${more}`, "ok"); // no clipboard here; the text can be selected
+  }
+}
+
 async function probeAll() {
   if (!state.good) return;
   const ids = [...new Set(state.layout.nodes.flatMap((n) => n.inputs))];
@@ -1308,6 +1338,8 @@ ui.sampleFile.addEventListener("change", () => {
 $("save").addEventListener("click", save);
 $("export").addEventListener("click", exportScript);
 $("probe-all").addEventListener("click", probeAll);
+$("run-all").addEventListener("click", runAll);
+$("copy-command").addEventListener("click", copyCommand);
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();

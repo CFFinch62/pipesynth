@@ -122,6 +122,38 @@ func TestCompile(t *testing.T) {
 	}
 }
 
+// The command line carries the arguments in the boxes, quoted for a shell.
+func TestCommand(t *testing.T) {
+	chdir(t)
+	s := newServer(t, "")
+	src := "arg(1, name=\"text\", stdin=true) | match($2 or /a b/) | take($3 or 10) | emit($4 or \"out.txt\")\n"
+	for _, c := range []struct {
+		args  []string
+		want  string
+		stdin bool
+	}{
+		{[]string{"", "", "", ""}, "pipesynth run program.ps", true},
+		{[]string{"essay.txt", "", "", ""}, "pipesynth run program.ps essay.txt", false},
+		{[]string{"it's here.txt", "$(x)", "", ""}, `pipesynth run program.ps 'it'\''s here.txt' '$(x)'`, false},
+		// One that is left out before one that is given gets its default, or - for standard input.
+		{[]string{"", "", "3", ""}, "pipesynth run program.ps - 'a b' 3", true},
+		{[]string{"-", "", "", ""}, "pipesynth run program.ps -", true},
+		{[]string{"a.txt", "-v", "", "-o"}, "pipesynth run program.ps -- a.txt -v 10 -o", false},
+	} {
+		var got commandLine
+		if code := call(t, s, "command", request{Source: src, Args: c.args}, &got); code != 200 || got.Command != c.want || got.Stdin != c.stdin {
+			t.Errorf("%q: %d %+v, want %s", c.args, code, got, c.want)
+		}
+	}
+	var got commandLine
+	if call(t, s, "command", request{Source: "stdin() | take($1)", Args: []string{""}}, &got); got.Command != "" {
+		t.Errorf("a missing value: %+v", got)
+	}
+	if call(t, s, "command", request{Source: "stdin() | sort()", Args: []string{}}, &got); got.Command != "pipesynth run program.ps" || !got.Stdin {
+		t.Errorf("no arguments: %+v", got)
+	}
+}
+
 // A probe does not write the files that split and emit($n) would.
 func TestProbeWritesNothing(t *testing.T) {
 	dir := chdir(t)
@@ -129,7 +161,7 @@ func TestProbeWritesNothing(t *testing.T) {
 	src := "stdin() | split(\"by-\", suffix=\".txt\") | emit($1 or \"names.txt\")\n"
 	var c compiled
 	call(t, s, "compile", request{Source: src}, &c)
-	if !c.OK || c.OutputArg != "$1 or names.txt" || c.Args != 1 {
+	if !c.OK || c.OutputArg != `$1 or "names.txt"` || c.Args != 1 {
 		t.Fatalf("%+v", c)
 	}
 	var p probed

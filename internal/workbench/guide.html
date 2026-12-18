@@ -432,7 +432,7 @@ fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacen
   <li>the first 25 records, with invisible characters marked: <code>TAB</code>, <code>NL</code> (the newline at the end of a record), <code>NUL</code> and <code>CR</code>. A record longer than 2,000 bytes is cut and marked <code>CUT</code>;</li>
   <li>if a stage failed, its error message.</li>
 </ul>
-<p><strong>Count every pipe</strong> does this for every pipe and labels each with its record count, which is a quick way to see where data disappears.</p>
+<p><strong>Run</strong> shows what the whole program writes, on the sample input and the arguments in the boxes: it is the pipe into the output. <strong>Count every pipe</strong> does this for every pipe and labels each with its record count, which is a quick way to see where data disappears.</p>
 <p>Looking at a pipe never changes anything on disk: files that <code>tee</code> and <code>split</code> would save go to a temporary folder, and <code>emit</code> is not run. It runs the program as written, before optimization. A run that takes longer than the time limit is stopped, and the counts then cover what came through before that.</p>
 <div class="note"><p>Looking at a pipe does run the program, including any <code>exec</code> commands and custom tools in it, and reads the files it names. Only open programs you trust.</p></div>
 
@@ -483,6 +483,7 @@ sorted
 <h3 id="wb-save">Saving and exporting</h3>
 <ul>
   <li><strong>Save</strong> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the program. A new program asks for a file name ending in <code>.ps</code>. The browser warns you before you leave the page with unsaved changes.</li>
+  <li><strong>Copy command</strong> copies the command that runs the program with the arguments in the boxes, such as <code>pipesynth run words.ps essay.txt 10</code>, quoted for a shell. The status line shows it too, and says if the program also needs standard input.</li>
   <li><strong>Export script</strong> writes the optimized bash script, the same as <code>pipesynth build</code>. If the program uses custom tools, the status line says which folders must be on <code>PATH</code> when it runs.</li>
 </ul>
 

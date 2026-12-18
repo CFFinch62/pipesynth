@@ -19,6 +19,7 @@ import (
 	"pipesynth/internal/opt"
 	"pipesynth/internal/registry"
 	"pipesynth/internal/runner"
+	"pipesynth/internal/shell"
 )
 
 type node struct {
@@ -129,7 +130,9 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 	}
 	c.graph, c.reg, c.Root, c.Output, c.Args, c.ArgNames = g, reg, g.Root.ID, g.Output, g.Args(), g.ArgNames()
 	if g.OutputArg != nil {
-		c.OutputArg = g.OutputArg.String()
+		if c.OutputArg = fmt.Sprintf("$%d", g.OutputArg.Index); g.OutputArg.Default != nil {
+			c.OutputArg += " or " + dsl.Quote(fmt.Sprint(g.OutputArg.Default))
+		}
 	}
 	for _, a := range g.Arguments() {
 		c.ArgKinds = append(c.ArgKinds, a.Kind)
@@ -482,4 +485,77 @@ func displayText(b []byte) string {
 		b = b[size:]
 	}
 	return sb.String()
+}
+
+// commandLine is how to run the program outside the workbench.
+type commandLine struct {
+	Command string `json:"command"`
+	Stdin   bool   `json:"stdin"` // it reads standard input, which the command does not supply
+}
+
+// command gives the command that runs the program with the arguments in the
+// boxes, quoted for a shell.
+func (s *Server) command(req *request) (any, error) {
+	c := s.compileSource(req.Source, false)
+	if c.graph == nil {
+		return nil, errors.New("fix the errors in the program first")
+	}
+	args := c.graph.Arguments()
+	if len(req.Args) != len(args) {
+		return nil, fmt.Errorf("the program takes %d argument(s), and %d came with the request", len(args), len(req.Args))
+	}
+	given := 0 // arguments up to the last one with a value
+	for i, v := range req.Args {
+		if v != "" {
+			given = i + 1
+		}
+	}
+	out := commandLine{}
+	var values []string
+	dash := false
+	for i, a := range args {
+		v := req.Args[i]
+		switch {
+		case v != "":
+		case !a.Optional:
+			return nil, fmt.Errorf("give argument %d a value, in its box under the program", i+1)
+		case i >= given: // left out, with every argument after it
+			out.Stdin = out.Stdin || a.Stdin
+			continue
+		case a.Stdin:
+			v, out.Stdin = "-", true
+		default:
+			v = a.Default
+		}
+		out.Stdin = out.Stdin || a.Stdin && v == "-"
+		dash = dash || len(v) > 1 && v[0] == '-' // a lone - is not an option
+		values = append(values, shell.Quote(v))
+	}
+	custom := false // -tools is needed only by a program that runs a custom tool
+	for _, n := range c.graph.Nodes {
+		out.Stdin = out.Stdin || n.Manifest.Op == "SourceStdin"
+		custom = custom || n.Manifest.Dir != ""
+	}
+	s.mu.Lock()
+	path, tools := s.path, s.tools
+	s.mu.Unlock()
+	if !custom {
+		tools = ""
+	}
+	if path == "" {
+		path = "program.ps" // not saved yet
+	}
+	if strings.HasPrefix(path, "-") {
+		path = "./" + path
+	}
+	words := []string{"pipesynth", "run"}
+	if tools != "" {
+		words = append(words, "-tools", shell.Quote(tools))
+	}
+	words = append(words, shell.Quote(path))
+	if dash { // so that no value is read as an option of pipesynth
+		words = append(words, "--")
+	}
+	out.Command = strings.Join(append(words, values...), " ")
+	return out, nil
 }
