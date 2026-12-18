@@ -470,3 +470,22 @@ func TestArguments(t *testing.T) {
 	nodes += fmt.Sprintf(`,{"id":"r","op":"TakeFirst","inputs":["%s"],"params":{"count":1}}`, last)
 	wantOKArgs(compileNodes(t, nodes), want+"\n", args...)
 }
+
+// TestCommOrderCheck fails nothing: with -v it reports which sorted inputs the
+// comm of this system rejects, to tell how far the fault of uutils coreutils
+// 0.10 goes. A line is followed by the same line with one more byte and "b".
+func TestCommOrderCheck(t *testing.T) {
+	if out, err := exec.Command("comm", "--version").Output(); err == nil {
+		t.Logf("%s", strings.SplitN(string(out), "\n", 2)[0])
+	}
+	for _, b := range []byte{0x00, 0x01, 0x09, 0x0b, ' '} {
+		path := filepath.Join(t.TempDir(), "sorted")
+		if err := os.WriteFile(path, []byte("a\na"+string(rune(b))+"b\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("comm", "--check-order", "-12", path, path)
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		out, err := cmd.CombinedOutput()
+		t.Logf("byte %#02x after the shared prefix: accepted %v %q", b, err == nil, out)
+	}
+}

@@ -35,6 +35,9 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+      - name: What comm accepts as sorted
+        # Never fails: it records how this system's comm checks order.
+        run: go test ./internal/emit -run TestCommOrderCheck -v
 
   oldest-go:
     # go.mod promises Go 1.22.
