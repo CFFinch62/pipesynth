@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -258,8 +259,28 @@ func TestEdit(t *testing.T) {
 		t.Errorf("insert: %d %v", code, res)
 	}
 	edit = request{Source: src, Edit: dsl.Edit{Op: "delete", Node: "join"}}
-	if code := call(t, s, "edit", edit, &res); code != 422 || !strings.Contains(res["error"], "reads 2 streams") {
+	if code := call(t, s, "edit", edit, &res); code != 422 || !strings.Contains(res["error"], "starts its line") {
 		t.Errorf("delete join: %d %v", code, res)
+	}
+
+	// The fields as the page sends them.
+	for _, c := range []struct{ edit, want string }{
+		{`{"op": "branch", "node": "join", "name": "joined"}`, "stream joined = join(a, b)\n\njoined\n  | take(5)\n"},
+		{`{"op": "insert", "node": "join", "to": "take", "fn": "zip", "streams": ["c"],
+		   "new_streams": [{"name": "c", "fn": "file", "params": {"path": "c.txt"}}]}`,
+			"stream b = file(\"b\") | sort(col=1)\nstream c = file(path=\"c.txt\")\njoin(a, b)\n  | zip(c)\n  | take(5)\n"},
+	} {
+		body := `{"source": ` + strconv.Quote(src) + `, "edit": ` + c.edit + `}`
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9/api/edit", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Workbench-Token", s.Token())
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		res = map[string]string{}
+		json.Unmarshal(w.Body.Bytes(), &res)
+		if w.Code != 200 || !strings.HasSuffix(res["source"], c.want) {
+			t.Errorf("%s: %d %q", c.edit, w.Code, res)
+		}
 	}
 }
 

@@ -422,6 +422,10 @@ function renderGraph() {
       select({ kind: "node", id: n.id });
     });
     svg.append(g);
+    // The last stage of a named stream has the stream's name as its id.
+    if (state.good.streams.includes(n.id)) {
+      svg.append(el("svg:text", { class: "stream-name", x: n.cx + 7, y: n.y + n.h + 13 }, n.id));
+    }
   }
   svg.append(badges);
   markCaretNodes();
@@ -431,6 +435,7 @@ function nodeTitle(n) {
   const parts = [n.fn + (n.params.length ? `(${n.params.join(", ")})` : "")];
   if (n.gap) return `${parts[0]}\nNo tool provides ${n.fn} yet. Click to start one.`;
   if (n.tool) parts.push(`A custom tool: ${TOOL_STATES[n.tool]}`);
+  if (state.good?.streams.includes(n.id)) parts.push(`Its output is the stream ${n.id}.`);
   if (n.adapter) parts.push("Added by the compiler to convert between NUL-separated and line records.");
   parts.push(`Output: ${n.delimiter === "null" ? "NUL-separated" : n.delimiter}${n.order ? `, sorted by ${n.order}` : ""}`);
   if (n.line) parts.push(`Line ${n.line}. Click to change it.`);
@@ -507,6 +512,12 @@ function select(sel) {
 function reselect() {
   const sel = state.selected;
   const L = state.layout;
+  if (state.pendingBranch) {
+    const name = state.pendingBranch;
+    state.pendingBranch = null;
+    const next = L.nodes.find((n) => n.inputs.includes(name));
+    if (next) return select({ kind: "pipe", from: name, to: next.id });
+  }
   if (state.pendingInsert) {
     const { fn, before } = state.pendingInsert;
     state.pendingInsert = null;
@@ -550,13 +561,20 @@ function renderPipe({ loading = false } = {}) {
   const insert = el("button", { class: "small", type: "button", onclick: () => { state.inserting = true; renderInspector(); } }, "Insert a stage here…");
   insert.disabled = stale();
   insert.title = insert.disabled ? "Fix the errors in the program first" : "Add a stage on this pipe";
+  // The end of a named stream already has a name: the stream's, which is its id.
+  const named = state.good.streams.includes(from.id);
+  const branch = named ? null : el("button", { class: "small", type: "button", onclick: () => nameStream(sel.from) }, "Name as a stream…");
+  if (branch) {
+    branch.disabled = insert.disabled;
+    branch.title = branch.disabled ? insert.title : "Split the pipeline here, so that other stages can read this data by name";
+  }
   const stats = el("div", { class: "stats" },
     el("span", {}, el("b", {}, p.count.toLocaleString()), ` ${p.count === 1 ? "record" : "records"}`),
     el("span", {}, el("b", {}, bytes(p.bytes))),
     el("span", {}, el("b", {}, `${p.elapsed_ms.toFixed(1)} ms`)),
     el("span", { class: failed ? "bad" : "good" }, failed ? `exit status ${p.exit_code}` : "exit status 0"),
     el("span", {}, p.delimiter === "nul" ? "NUL-separated" : "lines"),
-    el("span", { class: "push" }, insert));
+    el("span", { class: "push" }, insert, branch ? " " : null, branch));
   const parts = [stats];
   if (p.taps.length) {
     parts.push(el("p", { class: "note" }, `tee would save ${p.taps.join(", ")}. The probe saved to a temporary file instead, so nothing was written.`));
@@ -626,12 +644,13 @@ function renderStage() {
     return;
   }
   const locked = stale();
-  const streams = n.streams.map((name, i) => streamField(i, name));
+  const piped = f.streams - n.streams.length; // inputs that come through a pipe, not by name
+  const streams = n.streams.map((name, i) => streamField(i + piped, name));
   const fields = f.params.map((p) => paramField(p, n.values[p.name]));
   const error = el("p", { class: "form-error", role: "alert" });
   const apply = el("button", { class: "primary", type: "submit" }, "Apply");
   const actions = [apply];
-  if (f.streams === 1) {
+  if (f.streams >= 1) {
     actions.push(el("button", { type: "button", onclick: () => change({ op: "delete", node: n.id }, error, `Deleted ${n.fn}`) }, "Delete stage"));
   }
   actions.push(el("button", { type: "button", onclick: () => moveCaret(n.line, n.col) }, "Show in program"));
@@ -655,19 +674,22 @@ function renderInsert() {
   const sel = state.selected;
   const from = state.layout.byId.get(sel.from), to = state.layout.byId.get(sel.to);
   ui.inspectTitle.textContent = `New stage between ${from.fn} and ${to.sink ? "the output" : to.fn}`;
-  const choices = [...state.functions.values()].filter((f) => f.streams === 1).sort((a, b) => a.name.localeCompare(b.name));
+  const choices = [...state.functions.values()].filter((f) => f.streams >= 1).sort((a, b) => a.name.localeCompare(b.name));
   const pick = el("select", { id: "insert-fn" }, ...choices.map((f) => el("option", { value: f.name }, f.name)));
   pick.value = choices.some((c) => c.name === state.insertFn) ? state.insertFn : "match";
   const desc = el("p", { class: "desc" });
   const box = el("div", { class: "fields" });
   const error = el("p", { class: "form-error", role: "alert" });
-  let fields = [];
+  let fields = [], others = [];
   const fill = () => {
     const f = state.functions.get(pick.value);
     state.insertFn = f.name;
     desc.textContent = f.description;
     fields = f.params.map((p) => paramField(p, undefined));
-    box.replaceChildren(el("div", { class: "field" }, el("label", { for: "insert-fn" }, "function"), pick), ...fields.map((x) => x.row));
+    // The pipe is the first input; the others are streams.
+    others = Array.from({ length: f.streams - 1 }, (_, i) => streamPicker(i + 2));
+    box.replaceChildren(el("div", { class: "field" }, el("label", { for: "insert-fn" }, "function"), pick),
+      ...others.map((o) => o.row), ...fields.map((x) => x.row));
     error.textContent = "";
   };
   pick.addEventListener("change", fill);
@@ -676,7 +698,11 @@ function renderInsert() {
     class: "stage-form",
     onsubmit: (e) => {
       e.preventDefault();
-      change({ op: "insert", node: sel.from, to: to.sink ? "" : sel.to, fn: pick.value, params: readParams(fields) }, error, `Inserted ${pick.value}`);
+      const picked = others.map((o) => o.read());
+      change({
+        op: "insert", node: sel.from, to: to.sink ? "" : sel.to, fn: pick.value, params: readParams(fields),
+        streams: picked.map((p) => p.name), new_streams: picked.filter((p) => p.define).map((p) => p.define),
+      }, error, `Inserted ${pick.value}`);
     },
   },
   box, desc, error,
@@ -684,6 +710,44 @@ function renderInsert() {
     el("button", { class: "primary", type: "submit" }, "Insert"),
     el("button", { type: "button", onclick: () => { state.inserting = false; renderInspector(); } }, "Cancel"))));
   pick.focus();
+}
+
+const NEW_STREAM = "\u0000new"; // a value no stream name can have
+
+// streamPicker chooses the stream for input k of a new stage: one the program
+// defines, or a new one that starts with a source such as file.
+function streamPicker(k) {
+  const id = "field-" + ++fieldIds;
+  const pick = el("select", { id }, ...state.good.streams.map((s) => el("option", { value: s }, s)),
+    el("option", { value: NEW_STREAM }, "a new stream…"));
+  pick.value = state.good.streams[0] ?? NEW_STREAM;
+  const name = el("input", { type: "text", id: id + "-name", spellcheck: "false", autocomplete: "off", placeholder: "for example users" });
+  const sources = [...state.functions.values()].filter((f) => f.streams === 0).sort((a, b) => a.name.localeCompare(b.name));
+  const source = el("select", { id: id + "-source" }, ...sources.map((f) => el("option", { value: f.name }, f.name)));
+  source.value = "file";
+  const define = el("div", { class: "fields new-stream" });
+  let sourceFields = [];
+  const fillSource = () => {
+    sourceFields = state.functions.get(source.value).params.map((p) => paramField(p, undefined));
+    define.replaceChildren(
+      el("div", { class: "field" }, el("label", { for: id + "-name" }, "name", el("span", { class: "type" }, "of the new stream")), name),
+      el("div", { class: "field" }, el("label", { for: id + "-source" }, "source", el("span", { class: "type" }, "where its records come from")), source),
+      ...sourceFields.map((x) => x.row));
+  };
+  const show = () => { define.hidden = pick.value !== NEW_STREAM; };
+  source.addEventListener("change", fillSource);
+  pick.addEventListener("change", show);
+  fillSource();
+  show();
+  return {
+    row: el("div", { class: "field stream-pick" },
+      el("label", { for: id }, `stream ${k}`, el("span", { class: "type" }, k === 2 ? "the pipe is stream 1" : "")), pick, define),
+    read: () => {
+      if (pick.value !== NEW_STREAM) return { name: pick.value };
+      const n = name.value.trim();
+      return { name: n, define: { name: n, fn: source.value, params: readParams(sourceFields) } };
+    },
+  };
 }
 
 // ---------- the Gap Builder ----------
@@ -941,12 +1005,25 @@ async function testTool(n) {
   if (next) select({ kind: "pipe", from: node.id, to: next.id });
 }
 
+async function nameStream(from) {
+  const taken = new Set([...state.good.streams, ...state.functions.keys()]);
+  const name = await ask("Name for the stream this pipe carries", "", (v) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(v)) return "Use letters, digits and _, starting with a letter";
+    if (taken.has(v)) return `${v} is already a stream or a function`;
+    return "";
+  });
+  if (!name) return;
+  const error = { set textContent(msg) { if (msg) setStatus(msg, "bad"); } };
+  state.pendingBranch = name;
+  if (!(await change({ op: "branch", node: from, name }, error, `Named the pipe ${name}`))) state.pendingBranch = null;
+}
+
 // change asks the server to edit the program, then puts the result in the
-// editor in a way that Ctrl+Z undoes.
+// editor in a way that Ctrl+Z undoes. It reports whether the edit was made.
 async function change(edit, error, done) {
   if (stale()) {
     error.textContent = "The program has changed since it last compiled; try again in a moment.";
-    return;
+    return false;
   }
   error.textContent = "";
   let res;
@@ -954,7 +1031,7 @@ async function change(edit, error, done) {
     res = await api("edit", { source: ui.source.value, edit });
   } catch (err) {
     error.textContent = err.message;
-    return;
+    return false;
   }
   if (edit.op === "insert") {
     state.inserting = false;
@@ -965,6 +1042,7 @@ async function change(edit, error, done) {
   await compile();
   if (!state.selected) select(null);
   setStatus(`${done}. Ctrl+Z in the program undoes it.`, "ok");
+  return true;
 }
 
 // setSource replaces only the part of the text that changed, so that undo
