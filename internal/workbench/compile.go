@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -14,7 +15,9 @@ import (
 	"pipesynth/internal/dag"
 	"pipesynth/internal/dsl"
 	"pipesynth/internal/emit"
+	"pipesynth/internal/gap"
 	"pipesynth/internal/opt"
+	"pipesynth/internal/registry"
 	"pipesynth/internal/runner"
 )
 
@@ -31,6 +34,8 @@ type node struct {
 	Order     string         `json:"order"`
 	Line      int            `json:"line"` // 0 for nodes the compiler added
 	Col       int            `json:"col"`
+	Gap       bool           `json:"gap"`  // no tool provides the function yet
+	Tool      string         `json:"tool"` // a custom tool's state, see toolState; "" for system tools
 }
 
 type diagnostic struct {
@@ -48,7 +53,17 @@ type compiled struct {
 	Streams []string     `json:"streams"` // the streams the program defines
 	Script  string       `json:"script"`  // optimized, as export writes it
 	Changes []string     `json:"changes"` // what the optimizer did
-	graph   *dag.Graph   // as written, which probes run
+	Gaps    []gapInfo    `json:"gaps"`    // functions no tool provides; the graph has placeholders for them
+	graph   *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
+	reg     *registry.Registry
+	gapOps  map[string]bool
+}
+
+// gapInfo is what the Gap Builder shows before a tool exists.
+type gapInfo struct {
+	Name    string              `json:"name"`
+	Suggest string              `json:"suggest"` // a function the name may be a typo of
+	Specs   map[string]gap.Spec `json:"specs"`   // gap_spec.json for each starter code language
 }
 
 func (s *Server) programName() string {
@@ -66,14 +81,46 @@ func (s *Server) compile(req *request) (any, error) {
 
 // compileSource compiles a program. Errors go in the result, not err, since
 // they are what the page shows while the user types.
+//
+// A program whose only errors are functions that no tool provides still gets a
+// graph, compiled with a placeholder for each of them, so the page can show
+// where the gaps are and probe the pipes that lead to them.
 func (s *Server) compileSource(src string, optimize bool) *compiled {
-	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}}
-	g, pos, err := dsl.CompileWithPositions(s.programName(), src, s.reg)
+	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
+	name := s.programName()
+	reg := s.registry()
+	g, pos, err := dsl.CompileWithPositions(name, src, reg)
 	if err != nil {
 		c.Errors = diagnostics(err)
-		return c
+		found, gerr := dsl.FindGaps(name, src, reg)
+		if gerr != nil || len(found) == 0 {
+			return c
+		}
+		greg := reg
+		for _, f := range found {
+			greg = greg.With(f.Manifest)
+		}
+		if g, pos, err = dsl.CompileWithPositions(name, src, greg); err != nil {
+			return c
+		}
+		for _, f := range found {
+			c.gapOps[f.Manifest.Op] = true
+			c.Gaps = append(c.Gaps, describeGap(f, reg))
+		}
+		reg = greg
+		for i := range g.Nodes {
+			if n := g.Nodes[i]; c.gapOps[n.Manifest.Op] {
+				for j := range c.Errors {
+					if d := &c.Errors[j]; d.Line == pos[n.ID].Line && d.Col == pos[n.ID].Col && !strings.Contains(d.Message, "did you mean") {
+						d.Message = fmt.Sprintf("no tool provides %s yet; click it in the graph to start one", n.Manifest.DSLName)
+					}
+				}
+			}
+		}
+	} else {
+		c.OK = true
 	}
-	c.OK, c.graph, c.Root, c.Output = true, g, g.Root.ID, g.Output
+	c.graph, c.reg, c.Root, c.Output = g, reg, g.Root.ID, g.Output
 	streams, args := dsl.Outline(src, pos)
 	c.Streams = append(c.Streams, streams...)
 	for _, n := range g.Nodes {
@@ -88,6 +135,8 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 			Streams:   args[n.ID],
 			Line:      pos[n.ID].Line,
 			Col:       pos[n.ID].Col,
+			Gap:       c.gapOps[n.Manifest.Op],
+			Tool:      toolState(n.Manifest),
 		}
 		_, out.Editable = args[n.ID]
 		if out.Streams == nil {
@@ -101,8 +150,8 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 		}
 		c.Nodes = append(c.Nodes, out)
 	}
-	if optimize {
-		og, changes, err := opt.Optimize(g, s.reg)
+	if optimize && c.OK {
+		og, changes, err := opt.Optimize(g, reg)
 		if err != nil {
 			c.OK, c.Errors = false, []diagnostic{{1, 1, "optimizer: " + err.Error()}}
 			return c
@@ -111,6 +160,16 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 		c.Changes = append(c.Changes, changes...)
 	}
 	return c
+}
+
+func describeGap(f *dsl.Gap, reg *registry.Registry) gapInfo {
+	info := gapInfo{Name: f.Manifest.DSLName, Suggest: dsl.Suggest(f.Manifest.DSLName, reg), Specs: map[string]gap.Spec{}}
+	for lang := range gap.Languages {
+		if spec, err := gap.Describe(f, lang); err == nil {
+			info.Specs[lang] = spec
+		}
+	}
+	return info
 }
 
 // formValues gives each parameter's value as the stage form edits it: a
@@ -219,12 +278,31 @@ type probed struct {
 // directory instead, so a probe writes nothing.
 func (s *Server) probe(req *request) (any, error) {
 	c := s.compileSource(req.Source, false)
-	if !c.OK {
+	if c.graph == nil {
 		return nil, errors.New("fix the errors in the program first")
 	}
-	cut, err := c.graph.Upto(req.Node, s.reg)
+	cut, err := c.graph.Upto(req.Node, c.reg)
 	if err != nil {
 		return nil, err
+	}
+	var path []string // directories of the custom tools the probe runs
+	for _, n := range cut.Nodes {
+		m := n.Manifest
+		switch {
+		case c.gapOps[m.Op]:
+			return nil, fmt.Errorf("this pipe comes after %s, which has no tool yet; click %s in the graph to start one", m.DSLName, m.DSLName)
+		case m.Dir == "":
+		case toolState(m) == "unbuilt":
+			return nil, fmt.Errorf("this pipe comes after %s, whose tool is not built yet; click %s and build it", m.DSLName, m.DSLName)
+		default:
+			dir, err := filepath.Abs(m.Dir)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Contains(path, dir) {
+				path = append(path, dir)
+			}
+		}
 	}
 	tmp, err := os.MkdirTemp("", "pipesynth-probe-*")
 	if err != nil {
@@ -240,7 +318,7 @@ func (s *Server) probe(req *request) (any, error) {
 		}
 	}
 	sort.Strings(taps)
-	if cut, err = dag.Build(f, s.reg); err != nil {
+	if cut, err = dag.Build(f, c.reg); err != nil {
 		return nil, err
 	}
 
@@ -249,6 +327,12 @@ func (s *Server) probe(req *request) (any, error) {
 		return nil, err
 	}
 	defer p.Close()
+	if len(path) > 0 {
+		if old := os.Getenv("PATH"); old != "" { // an empty entry would mean the current directory
+			path = append(path, old)
+		}
+		p.Env = []string{"PATH=" + strings.Join(path, string(os.PathListSeparator))}
+	}
 	out := &sampler{delim: '\n', records: []record{}}
 	result := &probed{Node: req.Node, Delimiter: "newline", Taps: taps}
 	if cut.Root.Out.Delimiter == "null" {

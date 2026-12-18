@@ -32,20 +32,25 @@ var static embed.FS
 
 // Options configure a Server.
 type Options struct {
-	Registry *registry.Registry
-	Path     string        // the program file; "" until the user saves one
-	Timeout  time.Duration // longest a probe may run
+	Registry *registry.Registry // the system tools
+	Tools    string             // directory of custom tools, which the Gap Builder adds to; "" for none
+	Path     string             // the program file; "" until the user saves one
+	Timeout  time.Duration      // longest a probe may run
 }
 
 // Server is the workbench's HTTP handler.
 type Server struct {
-	reg     *registry.Registry
+	base    *registry.Registry
+	tools   string
 	timeout time.Duration
 	token   string
 	mux     *http.ServeMux
 
 	mu   sync.Mutex
 	path string
+	reg  *registry.Registry // base and the custom tools; replaced, never changed
+
+	buildMu sync.Mutex // one build at a time
 }
 
 // maxBody limits a request, which carries the program and the sample data.
@@ -57,7 +62,10 @@ func New(opt Options) (*Server, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	s := &Server{reg: opt.Registry, timeout: opt.Timeout, token: hex.EncodeToString(b), path: opt.Path, mux: http.NewServeMux()}
+	s := &Server{base: opt.Registry, tools: opt.Tools, timeout: opt.Timeout, token: hex.EncodeToString(b), path: opt.Path, mux: http.NewServeMux()}
+	if err := s.reloadTools(); err != nil {
+		return nil, err
+	}
 	assets, err := fs.Sub(static, "static")
 	if err != nil {
 		return nil, err
@@ -70,6 +78,10 @@ func New(opt Options) (*Server, error) {
 	s.mux.HandleFunc("/api/edit", s.api(s.edit))
 	s.mux.HandleFunc("/api/save", s.api(s.save))
 	s.mux.HandleFunc("/api/export", s.api(s.export))
+	s.mux.HandleFunc("/api/tool", s.api(s.tool))
+	s.mux.HandleFunc("/api/tool/create", s.api(s.createTool))
+	s.mux.HandleFunc("/api/tool/save", s.api(s.saveTool))
+	s.mux.HandleFunc("/api/tool/build", s.api(s.buildTool))
 	return s, nil
 }
 
@@ -122,6 +134,10 @@ type request struct {
 	Sample string   `json:"sample"`
 	Path   string   `json:"path"`
 	Edit   dsl.Edit `json:"edit"`
+	Name   string   `json:"name"` // a function, for the Gap Builder
+	Lang   string   `json:"lang"` // starter code language
+	File   string   `json:"file"` // one of a custom tool's files
+	Text   string   `json:"text"`
 }
 
 // api checks a call and writes the handler's result, or its error, as JSON.
@@ -161,6 +177,7 @@ type function struct {
 	Description string  `json:"description"`
 	Streams     int     `json:"streams"`
 	Params      []param `json:"params"`
+	Custom      bool    `json:"custom"` // a tool in the tools directory
 }
 
 type param struct {
@@ -174,6 +191,10 @@ type param struct {
 }
 
 func (s *Server) state(*request) (any, error) {
+	// Tools may have changed on disk since the last page load.
+	if err := s.reloadTools(); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	path := s.path
 	s.mu.Unlock()
@@ -187,9 +208,21 @@ func (s *Server) state(*request) (any, error) {
 			return nil, err
 		}
 	}
-	var fns []function
-	for _, m := range s.reg.All() {
-		f := function{Name: m.DSLName, Description: m.Description, Streams: len(m.IO.Inputs)}
+	return map[string]any{
+		"path":      path,
+		"exists":    exists,
+		"source":    source,
+		"functions": functions(s.registry()),
+		"tools":     s.tools,
+		"timeout":   s.timeout.Seconds(),
+	}, nil
+}
+
+// functions describes every function the page can complete and edit.
+func functions(reg *registry.Registry) []function {
+	fns := []function{}
+	for _, m := range reg.All() {
+		f := function{Name: m.DSLName, Description: m.Description, Streams: len(m.IO.Inputs), Params: []param{}, Custom: m.Dir != ""}
 		labels := make([]string, len(m.Params))
 		for i := range m.Params {
 			p := &m.Params[i]
@@ -200,18 +233,17 @@ func (s *Server) state(*request) (any, error) {
 		f.Signature = m.DSLName + "(" + strings.Join(labels, ", ") + ")"
 		fns = append(fns, f)
 	}
-	return map[string]any{
-		"path":      path,
-		"exists":    exists,
-		"source":    source,
-		"functions": fns,
-		"timeout":   s.timeout.Seconds(),
-	}, nil
+	return fns
 }
 
-// edit changes the program as the graph asks and returns the new source.
+// edit changes the program as the graph asks and returns the new source. A
+// program with gaps is edited with their placeholders, as the graph shows it.
 func (s *Server) edit(req *request) (any, error) {
-	out, err := dsl.Apply(s.programName(), req.Source, s.reg, req.Edit)
+	reg := s.compileSource(req.Source, false).reg
+	if reg == nil {
+		reg = s.registry()
+	}
+	out, err := dsl.Apply(s.programName(), req.Source, reg, req.Edit)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +289,7 @@ func (s *Server) export(req *request) (any, error) {
 	if err := writeFile(req.Path, []byte(c.Script), 0o755); err != nil {
 		return nil, err
 	}
-	return map[string]any{"path": req.Path, "bytes": len(c.Script)}, nil
+	return map[string]any{"path": req.Path, "bytes": len(c.Script), "tools": toolDirs(c.graph.Nodes)}, nil
 }
 
 func samePath(a, b string) bool {

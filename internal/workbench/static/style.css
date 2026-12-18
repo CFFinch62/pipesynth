@@ -10,6 +10,9 @@
   --error-soft: #fdecea;
   --ok: #1f8a4c;
   --warn-soft: #fff6e0;
+  --warn: #a5620a;
+  --gap: #fff1d6;
+  --gap-line: #d9922e;
   --node: #ffffff;
   --node-line: #b8c0cc;
   --source: #eef6f0;
@@ -41,6 +44,9 @@
     --error-soft: #3b2222;
     --ok: #5cc28a;
     --warn-soft: #3a3120;
+    --warn: #e5a850;
+    --gap: #3a2c14;
+    --gap-line: #c98a2e;
     --node: #222831;
     --node-line: #47505e;
     --source: #1f2c25;
@@ -98,6 +104,7 @@ button:disabled { opacity: .5; cursor: default; }
 .status { flex: 1; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.ok { color: var(--ok); }
 .status.bad { color: var(--error); }
+.status.warn { color: var(--warn); }
 .actions { display: flex; gap: 8px; }
 
 .layout {
@@ -248,7 +255,10 @@ button:disabled { opacity: .5; cursor: default; }
 .n.adapter rect { stroke-dasharray: 4 3; fill: var(--bg); }
 .n.sink rect { fill: var(--bg); stroke-dasharray: 2 3; }
 .n.at rect { stroke: var(--accent); stroke-width: 2; }
+.n.gap rect { fill: var(--gap); stroke: var(--gap-line); stroke-width: 1.6; }
+.n.custom.unbuilt rect, .n.custom.stale rect { stroke: var(--gap-line); stroke-dasharray: 5 3; }
 .n.picked rect { stroke: var(--accent); stroke-width: 2.4; fill: var(--accent-soft); }
+.n.gap.picked rect { fill: var(--gap); }
 .n { cursor: pointer; }
 .n .name { font: 600 13px var(--mono); fill: var(--text); }
 .n .args { font: 11.5px var(--mono); fill: var(--muted); }
@@ -318,6 +328,58 @@ button:disabled { opacity: .5; cursor: default; }
 .field.check { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; align-self: end; padding-bottom: 6px; }
 .form-error { color: var(--error); font-size: 12.5px; min-height: 1.2em; margin: 8px 0; }
 .form-actions { display: flex; gap: 8px; }
+.form-actions .push { margin-left: auto; }
+
+/* Gap Builder */
+.gap-form .purpose { margin: 0 0 8px; font-weight: 600; }
+.contract { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 12px; font-size: 13px; }
+.contract dt { color: var(--muted); }
+.contract dd { margin: 0; }
+.contract code, .hint-line code { font: 12.5px var(--mono); }
+.gap-form details { margin: 10px 0 4px; font-size: 13px; }
+.gap-form summary { cursor: pointer; color: var(--accent); font: 12.5px var(--mono); }
+.spec { font: 12px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 6px 0 0; max-height: 220px; overflow: auto; }
+.hint-line { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
+.tool { display: flex; flex-direction: column; gap: 6px; height: 100%; }
+.tool-head { display: flex; align-items: center; gap: 12px; }
+.tabs { display: flex; gap: 2px; flex-wrap: wrap; }
+.tab {
+  font: 12.5px var(--mono);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px 6px 0 0;
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+}
+.tab.active { background: var(--panel); color: var(--text); border-bottom-color: var(--panel); font-weight: 600; }
+.tab.changed::after { content: " ●"; color: var(--accent); }
+.tool-state { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+.tool-state.ready { color: var(--ok); }
+.tool-state.stale, .tool-state.unbuilt { color: var(--warn); }
+.tool .hint-line { margin: 0; }
+.code-edit {
+  flex: 1;
+  min-height: 160px;
+  resize: vertical;
+  font: 12.5px/1.5 var(--mono);
+  tab-size: 4;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  white-space: pre;
+  overflow: auto;
+}
+.code-edit:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.code-edit[readonly] { color: var(--muted); }
+.build-output { font: 12px/1.45 var(--mono); white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 0; max-height: 160px; overflow: auto; }
+.tool .failure { margin: 0; max-height: 160px; overflow: auto; font-size: 12px; }
+.jump { cursor: pointer; text-decoration: underline dotted; }
+.jump:hover { text-decoration: underline; }
+.right.coding .graph { flex: 2; }
+.right.coding .inspector { flex: 4; }
 
 dialog {
   border: 1px solid var(--line);

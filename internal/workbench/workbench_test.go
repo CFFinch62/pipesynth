@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -258,5 +260,260 @@ func TestEdit(t *testing.T) {
 	edit = request{Source: src, Edit: dsl.Edit{Op: "delete", Node: "join"}}
 	if code := call(t, s, "edit", edit, &res); code != 422 || !strings.Contains(res["error"], "reads 2 streams") {
 		t.Errorf("delete join: %d %v", code, res)
+	}
+}
+
+// shout is a function that no tool provides.
+const shoutProgram = `stdin()
+  | take(10)
+  | shout(suffix="!") # Every line in capitals.
+  | sort()
+`
+
+func toolServer(t *testing.T) (*Server, string) {
+	t.Helper()
+	dir := chdir(t)
+	reg, err := registry.Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Options{Registry: reg, Tools: "tools", Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, dir
+}
+
+func nodeFor(t *testing.T, c compiled, fn string) node {
+	t.Helper()
+	for _, n := range c.Nodes {
+		if n.Fn == fn {
+			return n
+		}
+	}
+	t.Fatalf("no %s node in %+v", fn, c.Nodes)
+	return node{}
+}
+
+func TestGaps(t *testing.T) {
+	s, _ := toolServer(t)
+	var c compiled
+	call(t, s, "compile", request{Source: shoutProgram}, &c)
+	if c.OK || len(c.Gaps) != 1 || c.Gaps[0].Name != "shout" || c.Script != "" {
+		t.Fatalf("%+v", c)
+	}
+	if len(c.Errors) != 1 || c.Errors[0].Line != 3 || !strings.Contains(c.Errors[0].Message, "no tool provides shout yet") {
+		t.Errorf("errors: %+v", c.Errors)
+	}
+	spec := c.Gaps[0].Specs["c"]
+	if spec.Function != "shout" || spec.Description != "Every line in capitals." || spec.ScaffoldFile != "ps_shout.c" ||
+		len(spec.Params) != 1 || spec.Params[0].Name != "suffix" || c.Gaps[0].Specs["python"].ScaffoldFile != "ps_shout" {
+		t.Errorf("spec: %+v", c.Gaps[0].Specs)
+	}
+	shout, take := nodeFor(t, c, "shout"), nodeFor(t, c, "take")
+	if !shout.Gap || take.Gap || shout.Tool != "" || shout.Line != 3 {
+		t.Errorf("%+v %+v", shout, take)
+	}
+
+	// The pipe into the gap can be probed, the one out of it cannot.
+	var p probed
+	if code := call(t, s, "probe", request{Source: shoutProgram, Node: take.ID, Sample: "a\nb\n"}, &p); code != 200 || p.Count != 2 {
+		t.Errorf("%d %+v", code, p)
+	}
+	var e map[string]string
+	if code := call(t, s, "probe", request{Source: shoutProgram, Node: shout.ID, Sample: "a\n"}, &e); code != 422 || !strings.Contains(e["error"], "has no tool yet") {
+		t.Errorf("%d %v", code, e)
+	}
+
+	// Other stages can still be edited.
+	var out map[string]string
+	if code := call(t, s, "edit", request{Source: shoutProgram, Edit: dsl.Edit{Op: "set", Node: take.ID, Params: map[string]any{"count": "3"}}}, &out); code != 200 ||
+		!strings.Contains(out["source"], "take(count=3)") {
+		t.Errorf("%d %v", code, out)
+	}
+
+	// A misspelt name is not called a gap.
+	call(t, s, "compile", request{Source: "stdin() | sorrt()\n"}, &c)
+	if len(c.Gaps) != 1 || c.Gaps[0].Suggest != "sort" || !strings.Contains(c.Errors[0].Message, "did you mean sort") {
+		t.Errorf("%+v", c)
+	}
+	// Other errors leave no graph.
+	call(t, s, "compile", request{Source: "stdin() | shout() | take(count=\"x\")\n"}, &c)
+	if len(c.Gaps) != 0 || len(c.Nodes) != 0 {
+		t.Errorf("%+v", c)
+	}
+}
+
+type toolAnswer struct {
+	Tool      toolInfo   `json:"tool"`
+	Functions []function `json:"functions"`
+	OK        bool       `json:"ok"`
+	Output    string     `json:"output"`
+	Error     string     `json:"error"`
+}
+
+func (a toolAnswer) file(t *testing.T, name string) toolFile {
+	t.Helper()
+	for _, f := range a.Tool.Files {
+		if f.Name == name {
+			return f
+		}
+	}
+	t.Fatalf("no %s in %+v", name, a.Tool.Files)
+	return toolFile{}
+}
+
+// implement turns starter code into a tool that writes each line in capitals,
+// followed by its suffix.
+var implement = map[string][]string{
+	"c": {
+		"    not_implemented();\n", "",
+		"#include <errno.h>", "#include <ctype.h>\n#include <errno.h>",
+		"    write_record(rec, len);\n}", "    for (size_t i = 0; i < len; i++) rec[i] = (char)toupper((unsigned char)rec[i]);\n" +
+			"    if (fwrite(rec, 1, len, stdout) != len || fputs(opt_suffix, stdout) == EOF || putchar(OUT_DELIM) == EOF) die(\"cannot write\");\n}",
+	},
+	"python": {
+		"    sys.exit(\"ps_shout: not implemented yet\")  # TODO: delete this line once the tool works\n", "",
+		"    write_record(rec)\n\n\ndef finish", "    write_record(rec.upper() + args.opt_suffix)\n\n\ndef finish",
+	},
+}
+
+func TestToolLifecycle(t *testing.T) {
+	for _, lang := range []string{"c", "python"} {
+		t.Run(lang, func(t *testing.T) {
+			need := map[string]string{"c": "cc", "python": "python3"}[lang]
+			if _, err := exec.LookPath(need); err != nil {
+				t.Skip(need + " is not installed")
+			}
+			s, dir := toolServer(t)
+			var a toolAnswer
+			if code := call(t, s, "tool/create", request{Source: shoutProgram, Name: "shout", Lang: lang}, &a); code != 200 {
+				t.Fatalf("%d %+v", code, a)
+			}
+			source := map[string]string{"c": "ps_shout.c", "python": "ps_shout"}[lang]
+			want := map[string]string{"c": "unbuilt", "python": "ready"}[lang]
+			if a.Tool.Name != "shout" || a.Tool.Dir != filepath.Join("tools", "shout") || a.Tool.State != want || a.Tool.Build == "" {
+				t.Errorf("%+v", a.Tool)
+			}
+			if f := a.file(t, "gap_spec.json"); !f.ReadOnly || !strings.Contains(f.Text, `"gap_id"`) {
+				t.Errorf("%+v", f)
+			}
+			if !slices.ContainsFunc(a.Functions, func(f function) bool { return f.Name == "shout" && f.Custom }) {
+				t.Error("shout is not among the functions")
+			}
+			// Creating it again would overwrite it.
+			var e map[string]string
+			if code := call(t, s, "tool/create", request{Source: shoutProgram, Name: "shout", Lang: lang}, &e); code != 422 {
+				t.Errorf("created twice: %d %v", code, e)
+			}
+
+			var c compiled
+			call(t, s, "compile", request{Source: shoutProgram}, &c)
+			shout := nodeFor(t, c, "shout")
+			if !c.OK || len(c.Gaps) != 0 || shout.Gap || shout.Tool != want {
+				t.Fatalf("%+v", c)
+			}
+			if lang == "c" {
+				if code := call(t, s, "probe", request{Source: shoutProgram, Node: shout.ID, Sample: "a\n"}, &e); code != 422 || !strings.Contains(e["error"], "not built") {
+					t.Errorf("%d %v", code, e)
+				}
+				// A build failure is reported, not an error.
+				broken := strings.Replace(a.file(t, source).Text, "static void die", "static void die(", 1)
+				call(t, s, "tool/save", request{Name: "shout", File: source, Text: broken}, &a)
+				call(t, s, "tool/build", request{Name: "shout"}, &a)
+				if a.OK || !strings.Contains(a.Output, "error") || a.Tool.State != "unbuilt" {
+					t.Errorf("broken build: %+v", a)
+				}
+				call(t, s, "tool/save", request{Name: "shout", File: source, Text: strings.Replace(broken, "die(", "die", 1)}, &a)
+			}
+
+			// The starter code refuses to run until it is finished.
+			call(t, s, "tool/build", request{Name: "shout"}, &a)
+			if !a.OK || a.Tool.State != "ready" {
+				t.Fatalf("build: %+v", a)
+			}
+			var p probed
+			call(t, s, "probe", request{Source: shoutProgram, Node: shout.ID, Sample: "b\na\n"}, &p)
+			if p.ExitCode == 0 || !strings.Contains(p.Error, "not implemented yet") {
+				t.Errorf("%+v", p)
+			}
+
+			text := a.file(t, source).Text
+			edits := implement[lang]
+			for i := 0; i < len(edits); i += 2 {
+				if strings.Count(text, edits[i]) != 1 {
+					t.Fatalf("%q does not occur once in\n%s", edits[i], text)
+				}
+				text = strings.Replace(text, edits[i], edits[i+1], 1)
+			}
+			call(t, s, "tool/save", request{Name: "shout", File: source, Text: text}, &a)
+			if lang == "c" && a.Tool.State != "stale" {
+				t.Errorf("after saving the source: %s", a.Tool.State)
+			}
+			call(t, s, "tool/build", request{Name: "shout"}, &a)
+			if !a.OK || a.Tool.State != "ready" {
+				t.Fatalf("build: %+v", a)
+			}
+			call(t, s, "compile", request{Source: shoutProgram}, &c)
+			call(t, s, "probe", request{Source: shoutProgram, Node: c.Root, Sample: "b\na\n"}, &p)
+			if p.ExitCode != 0 || len(p.Records) != 2 || p.Records[0].Text != "A!" || p.Records[1].Text != "B!" {
+				t.Errorf("%+v", p)
+			}
+
+			// A manifest that does not load is put back.
+			manifest := a.file(t, "manifest.json").Text
+			if code := call(t, s, "tool/save", request{Name: "shout", File: "manifest.json", Text: "{}"}, &e); code != 422 || !strings.Contains(e["error"], "manifest.json not saved") {
+				t.Errorf("%d %v", code, e)
+			}
+			if data, _ := os.ReadFile(filepath.Join(dir, "tools", "shout", "manifest.json")); string(data) != manifest {
+				t.Errorf("manifest was not restored:\n%s", data)
+			}
+			// Renaming the function in the manifest renames the tool.
+			call(t, s, "tool/save", request{Name: "shout", File: "manifest.json", Text: strings.Replace(manifest, `"dsl_name": "shout"`, `"dsl_name": "yell"`, 1)}, &a)
+			if a.Tool.Name != "yell" {
+				t.Errorf("%+v", a.Tool)
+			}
+			call(t, s, "compile", request{Source: shoutProgram}, &c)
+			if len(c.Gaps) != 1 || c.Gaps[0].Name != "shout" {
+				t.Errorf("%+v", c.Gaps)
+			}
+
+			// Only the tool's own files can be written, and only custom tools.
+			for _, r := range []request{
+				{Name: "yell", File: "gap_spec.json", Text: "x"},
+				{Name: "yell", File: "../../evil", Text: "x"},
+				{Name: "sort", File: "manifest.json", Text: "x"},
+				{Name: "nothing", File: "manifest.json", Text: "x"},
+			} {
+				if code := call(t, s, "tool/save", r, &e); code != 422 {
+					t.Errorf("%+v: %d %v", r, code, e)
+				}
+			}
+			if code := call(t, s, "tool/build", request{Name: "sort"}, &e); code != 422 {
+				t.Errorf("built sort: %d %v", code, e)
+			}
+
+			// A source named like an option is not used.
+			spec := filepath.Join(dir, "tools", "shout", "gap_spec.json")
+			data, _ := os.ReadFile(spec)
+			bad := strings.Replace(string(data), `"scaffold_file": "`+source+`"`, `"scaffold_file": "-oops.c"`, 1)
+			os.WriteFile(filepath.Join(dir, "tools", "shout", "-oops.c"), []byte("x"), 0o644)
+			if err := os.WriteFile(spec, []byte(bad), 0o644); err != nil || bad == string(data) {
+				t.Fatal(err)
+			}
+			call(t, s, "tool", request{Name: "yell"}, &a.Tool)
+			if a.Tool.Files[0].Name != map[string]string{"c": "ps_shout.c", "python": "ps_shout"}[lang] {
+				t.Errorf("%+v", a.Tool.Files[0])
+			}
+		})
+	}
+}
+
+func TestNoToolsDirectory(t *testing.T) {
+	chdir(t)
+	s := newServer(t, "")
+	var e map[string]string
+	if code := call(t, s, "tool/create", request{Source: shoutProgram, Name: "shout", Lang: "c"}, &e); code != 422 || !strings.Contains(e["error"], "-tools") {
+		t.Errorf("%d %v", code, e)
 	}
 }

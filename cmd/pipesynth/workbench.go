@@ -19,7 +19,7 @@ import (
 func runWorkbench(reg *registry.Registry, args []string) error {
 	fs := flag.NewFlagSet("workbench", flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:0", "loopback address to listen on; port 0 picks a free one")
-	tools := fs.String("tools", "", "directory of custom tools")
+	tools := fs.String("tools", "tools", "directory of custom tools, where the Gap Builder starts new ones")
 	timeout := fs.Duration("timeout", 10*time.Second, "longest a probe may run")
 	var files []string
 	for {
@@ -40,10 +40,6 @@ func runWorkbench(reg *registry.Registry, args []string) error {
 			return fmt.Errorf("%s is a directory", path)
 		}
 	}
-	if err := addTools(reg, *tools); err != nil {
-		return err
-	}
-
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil {
 		return err
@@ -51,7 +47,7 @@ func runWorkbench(reg *registry.Registry, args []string) error {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return errors.New("-addr must be a loopback address such as 127.0.0.1:8080: the workbench runs commands")
 	}
-	srv, err := workbench.New(workbench.Options{Registry: reg, Path: path, Timeout: *timeout})
+	srv, err := workbench.New(workbench.Options{Registry: reg, Tools: *tools, Path: path, Timeout: *timeout})
 	if err != nil {
 		return err
 	}
