@@ -1,0 +1,139 @@
+package runner
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func write(t *testing.T, path, data string, mode os.FileMode) string {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(data), mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func open(t *testing.T, path string) *Pipeline {
+	t.Helper()
+	p, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	return p
+}
+
+func TestBuffer(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	dir := t.TempDir()
+	p := open(t, write(t, filepath.Join(dir, "a.ps"), `stdin() | sort() | take(2)`, 0o644))
+	out, r := p.Buffer([]byte("c\nb\na\n"))
+	if r.Err != nil || string(out) != "a\nb\n" || r.BytesIn != 6 || r.BytesOut != 4 || r.ExitCode != 0 || r.Elapsed <= 0 {
+		t.Errorf("%q %+v", out, r)
+	}
+	if out, r := p.Buffer([]byte(strings.Repeat("a\n", 1<<20))); r.Err != nil || string(out) != "a\na\n" {
+		t.Errorf("early close: %q %+v", out, r)
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if out, r := p.Buffer([]byte("b\na\n")); string(out) != "a\nb\n" {
+				t.Errorf("concurrent: %q %+v", out, r)
+			}
+		}()
+	}
+	wg.Wait()
+	if err := p.Close(); err != nil {
+		t.Error(err)
+	}
+	if left, _ := os.ReadDir(os.Getenv("TMPDIR")); len(left) > 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+func TestFailures(t *testing.T) {
+	dir := t.TempDir()
+	calc := open(t, write(t, filepath.Join(dir, "calc.ps"), `stdin() | calc()`, 0o644))
+	if out, r := calc.Buffer([]byte("1+1\n1/0\n")); out != nil || r.ExitCode != 1 || r.Err == nil || !strings.Contains(r.Err.Error(), "zero") || r.BytesOut != 0 {
+		t.Errorf("%q %+v", out, r)
+	}
+	script := func(body string) *Pipeline {
+		return open(t, write(t, filepath.Join(dir, "s.sh"), "#!/bin/bash\n"+body, 0o755))
+	}
+	if _, r := script("kill -KILL $$").Buffer(nil); r.ExitCode != 137 || !strings.Contains(r.Err.Error(), "signal 9") {
+		t.Errorf("%+v", r)
+	}
+	if _, r := script("exit 7").Buffer(nil); r.ExitCode != 7 || r.Err.Error() != "pipeline failed with exit status 7" {
+		t.Errorf("%+v", r)
+	}
+	if _, r := script("yes | head -c 1000000 >&2; exit 1").Buffer(nil); r.Err == nil || len(r.Err.Error()) > maxStderr+100 {
+		t.Error("stderr is not limited")
+	}
+	for path, want := range map[string]string{
+		filepath.Join(dir, "gone.ps"):                                     "no such file",
+		filepath.Join(dir, "gone"):                                        "no such file",
+		write(t, filepath.Join(dir, "bad.ps"), `stdin() | srot()`, 0o644): "did you mean sort?",
+		write(t, filepath.Join(dir, "plain"), "x", 0o644):                 "not an executable script",
+		dir: "not an executable script",
+	} {
+		if _, err := Open(path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", path, err, want)
+		}
+	}
+}
+
+func TestFiles(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	read := func(name string) string {
+		data, err := os.ReadFile(at(name))
+		if err != nil {
+			return err.Error()
+		}
+		return string(data)
+	}
+	sorted := open(t, write(t, at("sort.ps"), `stdin() | sort()`, 0o644))
+	calc := open(t, write(t, at("calc.ps"), `stdin() | calc()`, 0o644))
+
+	// The output can replace the input, through a link, and keeps its mode.
+	write(t, at("data"), "b\na\n", 0o640)
+	if err := os.Symlink("data", at("link")); err != nil {
+		t.Fatal(err)
+	}
+	if r := sorted.Files(at("data"), at("link")); r.Err != nil || r.BytesIn != 4 || r.BytesOut != 4 || read("data") != "a\nb\n" {
+		t.Errorf("%+v %q", r, read("data"))
+	}
+	if st, _ := os.Lstat(at("link")); st.Mode()&os.ModeSymlink == 0 {
+		t.Error("replaced the link itself")
+	}
+	if st, _ := os.Stat(at("data")); st.Mode().Perm() != 0o640 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	// A failure leaves the old output alone.
+	write(t, at("sums"), "1+1\n1/0\n", 0o644)
+	write(t, at("out"), "old", 0o644)
+	if r := calc.Files(at("sums"), at("out")); r.Err == nil || read("out") != "old" {
+		t.Errorf("%+v %q", r, read("out"))
+	}
+	if r := sorted.Files("", at("empty")); r.Err != nil || read("empty") != "" {
+		t.Errorf("no input: %+v", r)
+	}
+	for _, out := range []string{"", "/dev/null"} {
+		if r := sorted.Files(at("data"), out); r.Err != nil {
+			t.Errorf("output %q: %+v", out, r)
+		}
+	}
+	for _, c := range [][2]string{{at("gone"), at("x")}, {dir, at("x")}, {at("data"), dir}, {at("data"), at("no/dir")}} {
+		if r := sorted.Files(c[0], c[1]); r.Err == nil || r.ExitCode != NotRun {
+			t.Errorf("%v: %+v", c, r)
+		}
+	}
+	if left, _ := filepath.Glob(at("*.tmp")); len(left) > 0 || read("x") == "" {
+		t.Errorf("left %v behind", left)
+	}
+}

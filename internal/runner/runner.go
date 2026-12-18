@@ -1,0 +1,257 @@
+// Package runner runs pipelines on behalf of host programs.
+package runner
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"pipesynth/internal/emit"
+	"pipesynth/internal/opt"
+	"pipesynth/internal/program"
+	"pipesynth/internal/registry"
+)
+
+// NotRun is the exit code of a pipeline that could not be started.
+const NotRun = -1
+
+// maxStderr limits how much of a failed pipeline's stderr is kept.
+const maxStderr = 64 << 10
+
+// Pipeline is a script that is ready to run. It can run several times, also
+// concurrently.
+type Pipeline struct {
+	script string
+	temp   bool
+}
+
+// Result describes one run. Err is nil exactly when the pipeline succeeded.
+type Result struct {
+	ExitCode int
+	BytesIn  int64 // size of the input, whether or not all of it was read
+	BytesOut int64
+	Elapsed  time.Duration
+	Err      error
+}
+
+// Open prepares a pipeline. A .ps or .json file is compiled first; anything
+// else must be a compiled script, such as the run.sh of a bundle.
+func Open(path string) (*Pipeline, error) {
+	switch filepath.Ext(path) {
+	case ".ps", ".json":
+	default:
+		abs, err := filepath.Abs(path) // a bare name must not be looked up in PATH
+		if err != nil {
+			return nil, err
+		}
+		st, err := os.Stat(abs)
+		if err != nil {
+			return nil, err
+		}
+		if !st.Mode().IsRegular() || st.Mode()&0o111 == 0 {
+			return nil, fmt.Errorf("%s is not an executable script", path)
+		}
+		return &Pipeline{script: abs}, nil
+	}
+
+	reg, err := registry.Core()
+	if err != nil {
+		return nil, err
+	}
+	g, err := program.Load(reg, path, "")
+	if err != nil {
+		return nil, err
+	}
+	if g, _, err = opt.Optimize(g, reg); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp("", "pipesynth-*.sh")
+	if err != nil {
+		return nil, err
+	}
+	p := &Pipeline{script: f.Name(), temp: true}
+	_, err = f.WriteString(emit.Bash(g).Text)
+	err = errors.Join(err, f.Chmod(0o700), f.Close()) // CreateTemp makes it 0600
+	if err != nil {
+		p.Close()
+		return nil, err
+	}
+	return p, nil
+}
+
+// Close releases the pipeline.
+func (p *Pipeline) Close() error {
+	if p.temp {
+		return os.Remove(p.script)
+	}
+	return nil
+}
+
+// Buffer runs the pipeline on data in memory. The output is nil on failure.
+func (p *Pipeline) Buffer(in []byte) ([]byte, Result) {
+	var out bytes.Buffer
+	r := p.run(bytes.NewReader(in), &out)
+	r.BytesIn = int64(len(in))
+	if r.Err != nil {
+		return nil, r
+	}
+	r.BytesOut = int64(out.Len())
+	return out.Bytes(), r
+}
+
+// Files runs the pipeline on files. An empty input path means no input, and an
+// empty output path discards the output. The output file is written only if the
+// pipeline succeeds, so it can be the same as the input.
+func (p *Pipeline) Files(input, output string) Result {
+	fail := func(err error) Result { return Result{ExitCode: NotRun, Err: err} }
+	var in io.Reader // nil means /dev/null
+	var size int64
+	if input != "" {
+		f, err := os.Open(input)
+		if err != nil {
+			return fail(err)
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			return fail(err)
+		}
+		if st.IsDir() {
+			return fail(fmt.Errorf("%s is a directory", input))
+		}
+		in, size = f, st.Size()
+	}
+	if output == "" {
+		r := p.run(in, nil)
+		r.BytesIn = size
+		return r
+	}
+
+	target, err := newTarget(output)
+	if err != nil {
+		return fail(err)
+	}
+	defer target.discard()
+	r := p.run(in, target.file)
+	r.BytesIn = size
+	if r.Err != nil {
+		return r
+	}
+	if r.BytesOut, err = target.commit(); err != nil {
+		r.ExitCode, r.Err = NotRun, err
+	}
+	return r
+}
+
+// target is an output file that appears under its name only when complete.
+type target struct {
+	file *os.File
+	path string // where to move the file, or "" if it is written directly
+}
+
+func newTarget(path string) (*target, error) {
+	mode := fs.FileMode(0o666) // reduced by the umask, like any new file
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // replace what a link points to, not the link
+	}
+	st, err := os.Stat(path)
+	switch {
+	case err == nil && st.IsDir():
+		return nil, fmt.Errorf("%s is a directory", path)
+	case err == nil && !st.Mode().IsRegular(): // a device or named pipe
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		return &target{file: f}, err
+	case err == nil:
+		mode = st.Mode().Perm()
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
+	}
+	for i := 0; ; i++ {
+		temp := fmt.Sprintf("%s.%d-%d.tmp", path, os.Getpid(), i)
+		f, ferr := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if errors.Is(ferr, fs.ErrExist) {
+			continue // another thread is writing the same output
+		}
+		if ferr != nil {
+			return nil, ferr
+		}
+		t := &target{f, path}
+		if err == nil { // keep the exact mode of a file being replaced
+			if cerr := f.Chmod(mode); cerr != nil {
+				t.discard()
+				return nil, cerr
+			}
+		}
+		return t, nil
+	}
+}
+
+func (t *target) commit() (int64, error) {
+	if t.path == "" {
+		return 0, t.file.Close() // a device has no size to report
+	}
+	st, err := t.file.Stat()
+	if err = errors.Join(err, t.file.Close()); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(t.file.Name(), t.path); err != nil {
+		return 0, err
+	}
+	t.path = "" // nothing left to discard
+	return st.Size(), nil
+}
+
+func (t *target) discard() {
+	t.file.Close()
+	if t.path != "" {
+		os.Remove(t.file.Name())
+	}
+}
+
+func (p *Pipeline) run(in io.Reader, out io.Writer) Result {
+	cmd := exec.Command(p.script)
+	var stderr limited
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &stderr
+	start := time.Now()
+	err := cmd.Run()
+	r := Result{Elapsed: time.Since(start)}
+	if err == nil {
+		return r
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		r.ExitCode, r.Err = NotRun, err
+		return r
+	}
+	r.ExitCode = exit.ExitCode()
+	status := fmt.Sprintf("pipeline failed with exit status %d", r.ExitCode)
+	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		r.ExitCode = 128 + int(ws.Signal())
+		status = fmt.Sprintf("pipeline killed by signal %d", ws.Signal())
+	}
+	if msg := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "?")); msg != "" {
+		status += ": " + msg
+	}
+	r.Err = errors.New(status)
+	return r
+}
+
+// limited keeps the first maxStderr bytes and discards the rest. The buffer is
+// a named field, not embedded: an embedded bytes.Buffer would bring its
+// ReadFrom method, which io.Copy prefers to Write, bypassing the limit.
+type limited struct{ buf bytes.Buffer }
+
+func (l *limited) Write(p []byte) (int, error) {
+	l.buf.Write(p[:min(len(p), maxStderr-l.buf.Len())])
+	return len(p), nil
+}
+
+func (l *limited) String() string { return l.buf.String() }
