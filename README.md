@@ -40,6 +40,8 @@ A script exits non-zero if any stage fails, but it may have printed partial outp
 
 The workbench shows the program beside its graph and checks it as you type. Click any pipe in the graph to run the program up to that point on the sample input and see the first 25 records, with tabs and record ends marked, and how many records and bytes came through. **Count every pipe** labels each pipe with its count. Probes run the program as written, before optimization, and save nothing: copies that `tee` would write go to a temporary directory. Files the program reads are found in the directory where the workbench started.
 
+Click a stage to change its parameters or the streams it reads, or to delete it; click a pipe and choose **Insert a stage here** to add one. The workbench rewrites only that part of the text, keeps comments, and refuses a change that would not compile. Ctrl+Z in the program undoes it.
+
 **Save** writes the program; **Export script** writes the optimized script. The page is served on 127.0.0.1 only, and its address includes a secret token, because the workbench runs commands.
 
 ## Optimization

@@ -336,7 +336,8 @@ Building the same program twice gives identical bytes. The build fails if a cust
 * **Deliverables:**
   * Build lightweight cross-platform workbench (web/desktop) with synchronized DSL editor and DAG node canvas.
     * (Done) `pipesynth workbench` serves a page on 127.0.0.1, written with Go's standard library and plain JavaScript, so it needs no build step. The editor highlights, completes function names and marks errors as you type; the graph follows the last version that compiled, and clicking a node shows its line.
-    * (Open) Editing in the graph: adding, removing and rewiring stages, written back to the text. This needs a printer from graphs to programs.
+    * (Done) Editing in the graph: changing a stage's parameters, choosing which defined streams it reads, inserting a one-stream stage on any pipe and deleting a stage. Instead of printing the whole program from the graph, which would lose comments and layout, `dsl.Apply` rewrites only the text of the stage concerned and refuses a result that does not compile.
+    * (Open) Defining new streams and adding multi-input stages such as `join` from the graph; these are done in the text for now.
   * Implement interactive edge-clicking `tee` probe inspection and Gap Builder Wizard UI.
     * (Done) Clicking a pipe runs the program, unoptimized, up to that pipe's source and shows what Section 7 lists. Instead of inserting `tee` into the whole pipeline, a probe cuts the graph at that node (`dag.Graph.Upto`), so a later stage that stops early does not hide records. Copies that `tee` stages would save go to a temporary directory, and probes stop after a time limit.
     * (Open) The Gap Builder Wizard.
