@@ -47,7 +47,7 @@ func runWorkbench(reg *registry.Registry, args []string) error {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return errors.New("-addr must be a loopback address such as 127.0.0.1:8080: the workbench runs commands")
 	}
-	srv, err := workbench.New(workbench.Options{Registry: reg, Tools: *tools, Path: path, Timeout: *timeout})
+	srv, err := workbench.New(workbench.Options{Registry: reg, Tools: *tools, Path: path, Timeout: *timeout, Version: version})
 	if err != nil {
 		return err
 	}

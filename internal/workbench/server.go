@@ -39,6 +39,7 @@ type Options struct {
 	Tools    string             // directory of custom tools, which the Gap Builder adds to; "" for none
 	Path     string             // the program file; "" until the user saves one
 	Timeout  time.Duration      // longest a probe may run
+	Version  string             // of the program, which the About dialog shows; "" if unknown
 }
 
 // Server is the workbench's HTTP handler.
@@ -46,6 +47,7 @@ type Server struct {
 	base    *registry.Registry
 	tools   string
 	timeout time.Duration
+	version string
 	token   string
 	mux     *http.ServeMux
 
@@ -65,7 +67,7 @@ func New(opt Options) (*Server, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	s := &Server{base: opt.Registry, tools: opt.Tools, timeout: opt.Timeout, token: hex.EncodeToString(b), path: opt.Path, mux: http.NewServeMux()}
+	s := &Server{base: opt.Registry, tools: opt.Tools, timeout: opt.Timeout, version: opt.Version, token: hex.EncodeToString(b), path: opt.Path, mux: http.NewServeMux()}
 	if err := s.reloadTools(); err != nil {
 		return nil, err
 	}
@@ -223,6 +225,7 @@ func (s *Server) state(*request) (any, error) {
 		"functions": functions(s.registry()),
 		"tools":     s.tools,
 		"timeout":   s.timeout.Seconds(),
+		"version":   s.version,
 	}, nil
 }
 

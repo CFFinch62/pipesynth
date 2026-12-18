@@ -57,6 +57,8 @@ th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom
 th { font-weight: 600; background: var(--panel); }
 td code { white-space: nowrap; }
 .note, .tip { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 0 0 16px; }
+footer.credit { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
+footer.credit p { margin: 0 0 6px; }
 .note { border-left-color: var(--warn-line); background: var(--warn-soft); }
 .note p:last-child, .tip p:last-child { margin-bottom: 0; }
 .steps { counter-reset: step; list-style: none; padding-left: 0; }
@@ -483,6 +485,7 @@ sorted
 <h3 id="wb-save">Saving and exporting</h3>
 <ul>
   <li><strong>Save</strong> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the program. A new program asks for a file name ending in <code>.ps</code>. The browser warns you before you leave the page with unsaved changes.</li>
+  <li>The version of PipeSynth is shown beside its name. Click the name for the <strong>About</strong> box: who made PipeSynth, its license, and the tools its scripts rely on.</li>
   <li><strong>New</strong> starts a new program, which has no file until you save it, and <strong>Open…</strong> opens another: it lists the <code>.ps</code> files in the folder the workbench started in and below it, and beside the open program, and takes any other file name you type. Both ask first if there are changes you have not saved.</li>
   <li><strong>Copy command</strong> copies the command that runs the program with the arguments in the boxes, such as <code>pipesynth run words.ps essay.txt 10</code>, quoted for a shell. The status line shows it too, and says if the program also needs standard input.</li>
   <li><strong>Export script</strong> writes the optimized bash script, the same as <code>pipesynth build</code>. If the program uses custom tools, the status line says which folders must be on <code>PATH</code> when it runs.</li>
@@ -720,6 +723,11 @@ client.close();</code></pre>
 <p>The workbench reads the program when the page loads. Reload the page, after saving or discarding the changes in the workbench. Tools changed on disk are also reloaded with the page.</p>
 <h4>After updating PipeSynth, the workbench looks the same</h4>
 <p>Build <code>pipesynth</code> again and restart the workbench: the page is built into the program.</p>
+<footer class="credit">
+<p><strong>Created by Charles Finch - Fragillidae Software</strong></p>
+<p>Copyright © 2026 Charles Finch. Released under the MIT License. <a href="https://github.com/CFFinch62/pipesynth">github.com/CFFinch62/pipesynth</a></p>
+<p>The scripts PipeSynth writes do their work with the standard Unix tools on your system: bash, the GNU core utilities, grep, sed, awk, findutils, bc and jq. The credit for what they do belongs to their authors.</p>
+</footer>
 </main>
 </div>
 </body>

@@ -11,7 +11,8 @@
 <body>
 <header class="bar">
   <div class="title">
-    <span class="brand">PipeSynth</span>
+    <button class="brand" id="brand" title="About PipeSynth">PipeSynth</button>
+    <span class="version" id="version"></span>
     <span class="file" id="file-name">untitled</span>
     <span class="dirty" id="dirty" hidden title="Unsaved changes">●</span>
   </div>
@@ -79,6 +80,19 @@
     <div class="dialog-actions">
       <button value="cancel" formnovalidate>Cancel</button>
       <button value="ok" class="primary" id="ask-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="about" aria-labelledby="about-title">
+  <form method="dialog">
+    <h2 id="about-title">PipeSynth <span id="about-version"></span></h2>
+    <p>Write a pipeline of Unix tools as a short program, see the data on every pipe, and compile it to a script that runs anywhere.</p>
+    <p class="credit">Created by Charles Finch - Fragillidae Software</p>
+    <p>Copyright © 2026 Charles Finch. Released under the MIT License.</p>
+    <p>The scripts PipeSynth writes do their work with the standard Unix tools on your system: bash, the GNU core utilities (sort, join, comm, cut, tr, head, tail, uniq, tee and others), grep, sed, awk, findutils, bc and, for <code>json</code>, jq. PipeSynth includes none of them; the credit for what they do belongs to their authors.</p>
+    <p><a href="https://github.com/CFFinch62/pipesynth" target="_blank" rel="noopener">github.com/CFFinch62/pipesynth</a></p>
+    <div class="dialog-actions">
+      <button value="ok" class="primary">Close</button>
     </div>
   </form>
 </dialog>

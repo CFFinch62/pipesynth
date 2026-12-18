@@ -1312,6 +1312,7 @@ async function start() {
   }
   setFunctions(s.functions);
   state.toolsDir = s.tools;
+  $("version").textContent = $("about-version").textContent = s.version || "";
   state.path = s.path;
   state.saved = s.exists ? s.source : "";
   ui.source.value = s.exists ? s.source : STARTER;
@@ -1384,6 +1385,7 @@ $("probe-all").addEventListener("click", probeAll);
 $("run-all").addEventListener("click", runAll);
 $("copy-command").addEventListener("click", copyCommand);
 $("new").addEventListener("click", () => leave(""));
+$("brand").addEventListener("click", () => $("about").showModal());
 $("open").addEventListener("click", openProgram);
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {

@@ -818,3 +818,34 @@ func TestOpen(t *testing.T) {
 		t.Errorf("save as: %d", code)
 	}
 }
+
+// The page is told the version, and carries the credit.
+func TestAbout(t *testing.T) {
+	reg, err := registry.Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Options{Registry: reg, Timeout: time.Second, Version: "v9.8.7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct{ Version string }
+	if call(t, s, "state", request{}, &st); st.Version != "v9.8.7" {
+		t.Errorf("version %q", st.Version)
+	}
+	page, err := static.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide, err := Guide(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"page": string(page), "guide": string(guide)} {
+		for _, want := range []string{"Created by Charles Finch - Fragillidae Software", "MIT License", "GNU core utilities"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the %s lacks %q", name, want)
+			}
+		}
+	}
+}

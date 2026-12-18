@@ -103,6 +103,8 @@ func run(args []string) error {
 		return nil
 	case "version", "-version", "--version":
 		fmt.Println("pipesynth", version)
+		fmt.Println("Created by Charles Finch - Fragillidae Software")
+		fmt.Println("MIT License. https://github.com/CFFinch62/pipesynth")
 		return nil
 	case "help", "-h", "--help":
 		fmt.Print(usage)

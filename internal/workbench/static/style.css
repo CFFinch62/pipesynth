@@ -99,7 +99,14 @@ button:disabled { opacity: .5; cursor: default; }
   border-bottom: 1px solid var(--line);
 }
 .title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.brand { font-weight: 650; }
+.brand { font: inherit; font-weight: 650; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.brand:hover, .brand:focus-visible { text-decoration: underline; }
+.version { font: 12px var(--mono); color: var(--muted, #6b7280); }
+#about { width: min(520px, 92vw); }
+#about h2 { margin: 0 0 10px; font-size: 18px; }
+#about h2 span { font: 13px var(--mono); font-weight: 400; }
+#about p { margin: 0 0 10px; line-height: 1.5; }
+#about .credit { font-weight: 650; }
 .file { font-family: var(--mono); font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dirty { color: var(--accent); font-size: 12px; }
 .status { flex: 1; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
