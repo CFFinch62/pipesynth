@@ -24,6 +24,7 @@ const usage = `usage:
   pipesynth build [-o script.sh] [options] pipeline.ps   compile a pipeline
   pipesynth build -bundle app.tar.gz pipeline.ps         pack it with its custom tools
   pipesynth run [options] pipeline.ps [argument...]      compile it and run it at once
+  pipesynth check [-json] [options] pipeline.ps          say what is wrong with it, and write nothing
   pipesynth bench [options] pipeline.ps [argument...]    compare it with its unoptimized form
   pipesynth gaps [options] pipeline.ps                   start the tools a pipeline lacks
   pipesynth ops [-tools dir]                             list the available functions
@@ -64,6 +65,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "build":
 		return build(reg, args[1:])
+	case "check":
+		return check(reg, args[1:], os.Stdin, os.Stdout)
 	case "run":
 		return runProgram(reg, args[1:])
 	case "bench":

@@ -14,6 +14,7 @@ The scripts need bash and the GNU tools. Linux has them. On macOS, install them 
 go build -o pipesynth ./cmd/pipesynth
 ./pipesynth ops                                           # list functions and parameters
 ./pipesynth guide                                         # write the user guide to pipesynth-guide.html
+./pipesynth check examples/novel_errors.ps                # say what is wrong with a program, if anything; -json for editors
 cd examples/data                                          # sample files for the examples
 ../../pipesynth run ../novel_errors.ps                    # compile and run; reads today.log and baseline.log here
 ../../pipesynth build -o /tmp/novel.sh ../novel_errors.ps # or write the script, to run anywhere

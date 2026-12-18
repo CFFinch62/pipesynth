@@ -131,6 +131,7 @@ td code { white-space: nowrap; }
       <ol>
         <li><a href="#build">Building scripts</a></li>
         <li><a href="#run">Running without a script</a></li>
+        <li><a href="#check">Checking a program</a></li>
         <li><a href="#running">Running scripts</a></li>
         <li><a href="#optimizer">The optimizer</a></li>
       </ol>
@@ -513,6 +514,14 @@ sorted
 ./pipesynth run -tools tools visits.ps    <span class="c"># custom tools are found without being on PATH</span></code></pre>
 <p>It behaves as the script would: the same input, output and exit status. It takes <code>-mode</code> as <code>build</code> does. If an argument starts with <code>-</code>, put <code>--</code> before the arguments.</p>
 
+<h3 id="check">Checking a program</h3>
+<p><code>check</code> compiles a program and writes nothing. It prints every problem with its line and column, and its exit status is 0 only if there is none, so it suits a commit hook or a build:</p>
+<pre><code>./pipesynth check words.ps
+<span class="out">words.ps: ok; arguments: [TEXT] [COUNT]</span></code></pre>
+<p>For an editor or another program, <code>-json</code> prints one line of JSON on standard output instead: <code>ok</code>, the <code>errors</code> (each with <code>line</code>, <code>col</code> and <code>message</code>, counted from 1), the script's <code>arguments</code>, whether it <code>reads_stdin</code>, and where the <code>output</code> goes. A program that is not saved yet can come on standard input:</p>
+<pre><code>./pipesynth check -json -name draft.ps - &lt; draft.ps
+<span class="out">{"ok":false,"file":"draft.ps","errors":[{"line":1,"col":11,"message":"unknown function srot; did you mean sort?"}],"arguments":[],"reads_stdin":false,"output":"stdout"}</span></code></pre>
+
 <h3 id="running">Running scripts</h3>
 <p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments, unless the program gives it <a href="#args">arguments</a> with <code>arg()</code> or <code>$1</code>. Its exit status says whether it worked:</p>
 <table>
@@ -668,6 +677,7 @@ client.close();</code></pre>
   <tr><th>Command</th><th>Does</th><th>Options</th></tr>
   <tr><td><code>pipesynth build PROGRAM</code></td><td>Compiles a program or JSON graph into a bash script.</td><td><code>-o FILE</code> write to a file instead of standard output<br><code>-mode M</code> fastest, smallest or none<br><code>-explain</code> list the optimizer's changes<br><code>-bundle FILE.tar.gz</code> write a bundle<br><code>-tools DIR</code> custom tools</td></tr>
   <tr><td><code>pipesynth run PROGRAM [FILE...]</code></td><td>Compiles a program or JSON graph and runs it at once, without writing a script.</td><td><code>-mode M</code> fastest, smallest or none<br><code>-tools DIR</code> custom tools, found without being on <code>PATH</code></td></tr>
+  <tr><td><code>pipesynth check PROGRAM</code></td><td>Says whether a program or JSON graph compiles, and writes nothing. The exit status is 0 if it does.</td><td><code>-json</code> print the result as JSON<br><code>-name NAME</code> with the program <code>-</code>, its name in messages<br><code>-tools DIR</code> custom tools</td></tr>
   <tr><td><code>pipesynth bench PROGRAM [FILE...]</code></td><td>Compares the optimized and unoptimized scripts on real data.</td><td><code>-stdin FILE</code> standard input<br><code>-runs N</code> runs of each (default 3)<br><code>-mode M</code><br><code>-force</code> allow tee, parallel, exec and custom tools<br><code>-tools DIR</code></td></tr>
   <tr><td><code>pipesynth gaps PROGRAM</code></td><td>Starts the custom tools a program lacks.</td><td><code>-lang c|python</code> (default c)<br><code>-tools DIR</code> (default tools)</td></tr>
   <tr><td><code>pipesynth ops</code></td><td>Lists the functions and their parameters.</td><td><code>-tools DIR</code></td></tr>
