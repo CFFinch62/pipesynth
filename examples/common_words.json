@@ -1,0 +1,13 @@
+{
+  "name": "common_words",
+  "root": "top",
+  "nodes": [
+    {"id": "text", "op": "SourceFile", "params": {"path": "essay.txt"}},
+    {"id": "lower", "op": "CharMap", "inputs": ["text"], "params": {"set1": "A-Z", "set2": "a-z"}},
+    {"id": "words", "op": "ExtractMatches", "inputs": ["lower"], "params": {"pattern": "[a-z]+"}},
+    {"id": "grouped", "op": "Sort", "inputs": ["words"]},
+    {"id": "counts", "op": "CountAdjacent", "inputs": ["grouped"]},
+    {"id": "ranked", "op": "Sort", "inputs": ["counts"], "params": {"col": 2, "numeric": true, "desc": true}},
+    {"id": "top", "op": "TakeFirst", "inputs": ["ranked"], "params": {"count": 10}}
+  ]
+}

@@ -1,0 +1,12 @@
+2026-12-18 09:00:01 app[212]: started worker pool
+2026-12-18 09:00:07 app[212]: ERR_104 connection refused by db-2
+2026-12-18 09:01:15 app[212]: ERR_311 payment gateway timeout
+2026-12-18 09:01:16 app[212]: retrying after ERR_311
+2026-12-18 09:02:40 app[305]: ERR_104 connection refused by db-2
+2026-12-18 09:03:02 app[305]: cache warmed in 412 ms
+2026-12-18 09:04:55 app[212]: ERR_520 unexpected reply from search
+2026-12-18 09:05:10 app[212]: ERR_311 payment gateway timeout
+2026-12-18 09:07:31 app[305]: ERR_17 disk almost full
+2026-12-18 09:09:48 app[212]: ERR_311 payment gateway timeout
+2026-12-18 09:12:03 app[305]: ERR_520 unexpected reply from search
+2026-12-18 09:15:27 app[212]: shut down cleanly

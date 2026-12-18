@@ -1,0 +1,6 @@
+2026-12-11 09:00:02 app[198]: started worker pool
+2026-12-11 09:03:44 app[198]: ERR_104 connection refused by db-2
+2026-12-11 09:10:09 app[198]: ERR_17 disk almost full
+2026-12-11 09:11:52 app[201]: ERR_104 connection refused by db-1
+2026-12-11 09:20:30 app[198]: ERR_9 config value missing, using default
+2026-12-11 09:31:18 app[198]: shut down cleanly

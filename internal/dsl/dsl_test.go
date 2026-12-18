@@ -45,7 +45,7 @@ func shape(n *dag.Node) string {
 
 // Each example exists as DSL and as JSON, and both must mean the same.
 func TestExamples(t *testing.T) {
-	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending"} {
+	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending", "page_hits", "common_words"} {
 		src, err := os.ReadFile("../../examples/" + name + ".ps")
 		if err != nil {
 			t.Fatal(err)
@@ -238,7 +238,7 @@ func TestReservedWordsAreNotFunctions(t *testing.T) {
 }
 
 func FuzzCompile(f *testing.F) {
-	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending"} {
+	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending", "page_hits", "common_words"} {
 		src, err := os.ReadFile("../../examples/" + name + ".ps")
 		if err != nil {
 			f.Fatal(err)

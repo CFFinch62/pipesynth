@@ -1,0 +1,10 @@
+# The ten most common words in essay.txt, with how often each occurs.
+
+file("essay.txt")
+  | tr("A-Z", "a-z")
+  | extract(/[a-z]+/)
+  | sort()
+  | count_adjacent()
+  | sort(col=2, numeric=true, desc=true)
+  | take(10)
+  | emit(stdout)

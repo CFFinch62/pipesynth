@@ -14,8 +14,9 @@ The scripts need bash and the GNU tools. Linux has them. On macOS, install them 
 go build -o pipesynth ./cmd/pipesynth
 ./pipesynth ops                                           # list functions and parameters
 ./pipesynth guide                                         # write the user guide to pipesynth-guide.html
-./pipesynth build -o novel.sh examples/novel_errors.ps    # compile
-./novel.sh                                                # reads today.log and baseline.log here
+cd examples/data                                          # sample files for the examples
+../../pipesynth build -o /tmp/novel.sh ../novel_errors.ps # compile
+/tmp/novel.sh                                             # reads today.log and baseline.log here
 ```
 
 A program names streams and ends with one pipeline that produces the output:
@@ -29,7 +30,7 @@ join(users, tx)
   | emit("report.tsv")        # or emit(stdout)
 ```
 
-Regexes are written `/like this/`, and everything after `#` is a comment. Section 5.2 of the plan has the full rules. Tools that generate pipelines can write them as JSON graphs instead; [examples/](examples/) has each program in both forms.
+Regexes are written `/like this/`, and everything after `#` is a comment. Section 5.2 of the plan has the full rules. Tools that generate pipelines can write them as JSON graphs instead; [examples/](examples/) has five programs in both forms, with sample data to run them on.
 
 The compiler rejects unknown or badly typed parameters, unused streams, and inputs that are not sorted the way a tool needs. If a file is already sorted, say so with `file("x", sorted=true)`, adding `sorted_col` if it is sorted by a column.
 
@@ -139,6 +140,7 @@ Each request still starts bash and the pipeline's tools, so a small pipeline tak
 | `cmd/libpipesynth` | The C library and its header |
 | `cmd/pipesynthd` | The socket server |
 | `bindings` | Python and Node bindings, and a test that they agree |
+| `examples` | Example programs with sample data; see its README |
 | `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
 | `scripts` | `release.sh` builds the release archives |
 | `prototype` | The original Python prototype, kept for reference |

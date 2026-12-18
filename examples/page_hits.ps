@@ -1,0 +1,10 @@
+# Pages in access.log that were served, most requested first.
+# The log is in the usual web server format; the status is the ninth word.
+
+file("access.log")
+  | select(predicate="$9 == 200", fields="7", delimiter=" ")
+  | sort()
+  | count_adjacent()
+  | sort(col=2, numeric=true, desc=true)
+  | table()
+  | emit(stdout)

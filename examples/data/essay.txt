@@ -1,0 +1,6 @@
+A pipeline is a row of small tools. Each tool reads lines, does one
+thing to them, and writes lines for the next tool to read. No tool
+knows what the others do. That is the whole idea, and it is enough:
+a tool that sorts, a tool that counts and a tool that picks the first
+few lines will tell you the most common words in any text, though no
+one wrote a program for that. The pipeline is the program.

@@ -1,0 +1,37 @@
+# Examples
+
+Five programs, each as a `.ps` program and as the same pipeline in a `.json` graph. `data/` holds small sample files for them, and `expected/` holds what each prints on that data.
+
+| Program | What it prints | Reads |
+| --- | --- | --- |
+| `common_words` | The ten most common words in a text | `essay.txt` |
+| `page_hits` | Pages a web server served, most requested first | `access.log` |
+| `novel_errors` | Error codes in today's log that are not in last week's | `today.log`, `baseline.log` |
+| `user_spending` | Total spending per user, from two tables joined on the user id | `users.tsv`, `tx.tsv` |
+| `duplicate_files` | Files whose content already appeared under another path | every file under the current folder |
+
+`common_words` is the simplest and a good one to read first.
+
+## Run one
+
+The programs name their files without a folder, so run them from `data/`:
+
+```sh
+go build -o pipesynth ./cmd/pipesynth      # in the top folder, unless you have a released pipesynth
+cd examples/data
+../../pipesynth build -o /tmp/words.sh ../common_words.ps
+/tmp/words.sh
+```
+
+The script is written outside `data/` so that `duplicate_files` does not list it.
+
+## Open one in the workbench
+
+```sh
+cd examples/data
+../../pipesynth workbench ../page_hits.ps
+```
+
+Open the address it prints, then click any arrow in the graph to see the records that pass through it.
+
+`go test ./examples` runs every example, in both forms, and compares the output with `expected/`.

@@ -118,7 +118,7 @@ func wantFail(t *testing.T, script, stdin string, in files) string {
 }
 
 func TestGolden(t *testing.T) {
-	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending"} {
+	for _, name := range []string{"novel_errors", "duplicate_files", "user_spending", "page_hits", "common_words"} {
 		path := "testdata/" + name + ".sh"
 		got := example(t, name)
 		if *update {

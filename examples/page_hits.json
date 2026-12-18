@@ -1,0 +1,12 @@
+{
+  "name": "page_hits",
+  "root": "report",
+  "nodes": [
+    {"id": "log", "op": "SourceFile", "params": {"path": "access.log"}},
+    {"id": "served", "op": "FilterAndProject", "inputs": ["log"], "params": {"predicate": "$9 == 200", "fields": "7", "delimiter": " "}},
+    {"id": "grouped", "op": "Sort", "inputs": ["served"]},
+    {"id": "counts", "op": "CountAdjacent", "inputs": ["grouped"]},
+    {"id": "ranked", "op": "Sort", "inputs": ["counts"], "params": {"col": 2, "numeric": true, "desc": true}},
+    {"id": "report", "op": "FormatTable", "inputs": ["ranked"]}
+  ]
+}

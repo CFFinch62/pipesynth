@@ -1,0 +1,4 @@
+103  Ann Lee     299.95
+101  Bo Chen     145.00
+104  Ann Lee     75.00
+102  Dee Okafor  12.25
