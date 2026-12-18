@@ -12,13 +12,29 @@ bad() {
   echo "${0##*/}: $1 $2" >&2
   exit 2
 }
-if [ "$#" -ne 2 ]; then
-  echo "usage: ${0##*/} TEXT COUNT" >&2
+usage() {
+  echo "usage: ${0##*/} [TEXT] [COUNT]"
+}
+if [ "${1-}" = --help ]; then
+  usage
+  echo 'The most common words in a text, with how often each occurs.'
+  echo 'Give the text'\''s file, or pipe the text in; then how many words to list.'
+  echo '    common_words.sh essay.txt 5'
+  echo '    common_words.sh < essay.txt'
+  echo 'TEXT: standard input if left out or -'
+  echo 'COUNT: 10 if left out'
+  exit 0
+fi
+if [ "$#" -gt 2 ]; then
+  usage >&2
   exit 2
 fi
-arg1=${1}; [[ $arg1 != -* ]] || arg1=./$arg1
+arg1=${1--}
+if [ "$arg1" = - ]; then arg1=/dev/fd/3; fi
+[[ $arg1 != -* ]] || arg1=./$arg1
 [ -n "$arg1" ] || bad TEXT 'must not be empty'
-arg2=${2}
+arg2=10
+if [ "$#" -ge 2 ]; then arg2=${2}; fi
 [[ $arg2 =~ ^[0-9]{1,15}$ ]] && (( 10#$arg2 >= 0 )) || bad COUNT 'must be a whole number, at least 0'
 arg2=$(( 10#$arg2 ))
 
@@ -30,5 +46,6 @@ allow() {
   case ",$ok," in *",$rc,"*) return 0 ;; esac
   return "$rc"
 }
+exec 3<&0
 
 allow 141 tr -- A-Z a-z < "$arg1" | allow 1,141 grep -aoE -e '[a-z]+' | allow 141 sort | allow 141 awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | allow 141 sort -n -r -t $'\t' -k 2,2 | head -n "$arg2"

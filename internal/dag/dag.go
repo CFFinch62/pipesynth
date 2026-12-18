@@ -16,11 +16,13 @@ import (
 
 // File is the JSON form of a pipeline.
 type File struct {
-	Name   string     `json:"name"`
-	Root   string     `json:"root"`
-	Output string     `json:"output,omitempty"` // file to write; stdout if empty
-	Mode   string     `json:"mode,omitempty"`   // one of Modes; the first if empty
-	Nodes  []FileNode `json:"nodes"`
+	Name string `json:"name"`
+	// Description says what the pipeline does; the script prints it for --help.
+	Description string     `json:"description,omitempty"`
+	Root        string     `json:"root"`
+	Output      string     `json:"output,omitempty"` // file to write; stdout if empty
+	Mode        string     `json:"mode,omitempty"`   // one of Modes; the first if empty
+	Nodes       []FileNode `json:"nodes"`
 
 	// Args is set in a part cut from a larger graph: the arguments the whole
 	// program takes, which the part must take too.
@@ -40,11 +42,12 @@ type FileNode struct {
 
 // Graph is a validated pipeline.
 type Graph struct {
-	Name   string
-	Root   *Node
-	Output string  // file to write; stdout if empty
-	Mode   string  // one of Modes
-	Nodes  []*Node // topological order, inputs before consumers
+	Name        string
+	Description string
+	Root        *Node
+	Output      string  // file to write; stdout if empty
+	Mode        string  // one of Modes
+	Nodes       []*Node // topological order, inputs before consumers
 
 	args []Argument
 }
@@ -197,7 +200,7 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		return nil, fmt.Errorf("mode must be one of %s", strings.Join(Modes, ", "))
 	}
 
-	g := &Graph{Name: f.Name, Root: root, Output: output, Mode: mode}
+	g := &Graph{Name: f.Name, Description: f.Description, Root: root, Output: output, Mode: mode}
 	const visiting, done = 1, 2
 	state := map[*Node]int{}
 	var visit func(n *Node, path []string) error
@@ -270,6 +273,11 @@ type Argument struct {
 	Kind string
 	// Min is the lowest value an int may have.
 	Min int
+	// Optional arguments may be left out. Default is then the value, unless
+	// Stdin is set: such a file is standard input when left out or given as -.
+	Optional bool
+	Default  string
+	Stdin    bool
 }
 
 var kindWords = map[string]string{"path": "a file or folder", "int": "a whole number", "regex": "a pattern", "string": "text"}
@@ -279,7 +287,8 @@ var kindWords = map[string]string{"path": "a file or folder", "int": "a whole nu
 func findArguments(nodes []*Node, fail func(string, ...any), failNode func(string, string, ...any)) []Argument {
 	var args []Argument
 	var used, named []bool
-	use := func(n *Node, index int, kind string, min int, name string, explicit bool) {
+	readers := map[int]int{} // arg sources for each argument
+	use := func(n *Node, index int, kind string, min int, name string, explicit bool, def any) *Argument {
 		for len(args) < index {
 			args, used, named = append(args, Argument{}), append(used, false), append(named, false)
 		}
@@ -289,6 +298,14 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 			a.Kind = kind
 		case a.Kind != kind:
 			failNode(n.ID, "$%d is %s here and %s elsewhere", index, kindWords[kind], kindWords[a.Kind])
+		}
+		if def != nil {
+			switch text := fmt.Sprint(def); {
+			case a.Optional && !a.Stdin && a.Default != text:
+				failNode(n.ID, "$%d has the default %q here and %q elsewhere", index, text, a.Default)
+			default:
+				a.Optional, a.Default = true, text
+			}
 		}
 		used[i], a.Min = true, max(a.Min, min)
 		switch {
@@ -302,11 +319,24 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 		case a.Name == "":
 			a.Name = name
 		}
+		return a
 	}
+	readsStdin := ""
 	for _, n := range nodes {
-		if n.Manifest.Op == "SourceArg" {
+		switch n.Manifest.Op {
+		case "SourceStdin":
+			readsStdin = n.ID
+		case "SourceArg":
 			name, _ := n.Params["name"].(string)
-			use(n, n.Params["index"].(int), "path", 0, name, true)
+			index := n.Params["index"].(int)
+			a := use(n, index, "path", 0, name, true, nil)
+			readers[index]++
+			if n.Params["stdin"] == true {
+				a.Optional, a.Stdin = true, true
+				if n.Consumers > 1 {
+					failNode(n.ID, "standard input can be read only once, so with stdin=true this stream can have one reader; it has %d", n.Consumers)
+				}
+			}
 		}
 		for i := range n.Manifest.Params {
 			p := &n.Manifest.Params[i]
@@ -317,14 +347,34 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 						min = *p.Min
 					}
 				}
-				use(n, arg.Index, p.Type, min, p.Name, false)
+				use(n, arg.Index, p.Type, min, p.Name, false, arg.Default)
 			}
 		}
 	}
+	stdinArg, optional := 0, 0
 	for i, a := range args {
 		if !used[i] {
 			fail("the script would take %d arguments, but nothing uses argument %d", len(args), i+1)
 			continue
+		}
+		switch {
+		case a.Optional && optional == 0:
+			optional = i + 1
+		case !a.Optional && optional > 0:
+			fail("argument %d may be left out, so argument %d after it needs a default too", optional, i+1)
+		}
+		if a.Stdin {
+			switch {
+			case a.Default != "":
+				fail("argument %d is standard input when left out, so it cannot also have a default", i+1)
+			case readers[i+1] > 1:
+				fail("standard input can be read only once, so with stdin=true only one arg(%d) can read the file", i+1)
+			case readsStdin != "":
+				fail("arg(%d, stdin=true) may read standard input, which %s reads already", i+1, readsStdin)
+			case stdinArg > 0:
+				fail("arg(%d) and arg(%d) cannot both have stdin=true", stdinArg, i+1)
+			}
+			stdinArg = i + 1
 		}
 		for j, b := range args[:i] {
 			if a.Name == "" || a.Name != b.Name {
@@ -346,9 +396,21 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 	return args
 }
 
-// Args is the number of arguments the compiled script takes: the files that
-// arg sources read, and the values of parameters given as $1, $2 and so on.
+// Args is the number of arguments the compiled script takes at most: the
+// files that arg sources read, and the values of parameters given as $1, $2
+// and so on.
 func (g *Graph) Args() int { return len(g.args) }
+
+// RequiredArgs is the number of arguments that cannot be left out.
+func (g *Graph) RequiredArgs() int {
+	n := 0
+	for _, a := range g.args {
+		if !a.Optional {
+			n++
+		}
+	}
+	return n
+}
 
 // Arguments describes each argument of the compiled script.
 func (g *Graph) Arguments() []Argument { return slices.Clone(g.args) }
@@ -401,7 +463,7 @@ func (g *Graph) Upto(id string, reg *registry.Registry) (*Graph, error) {
 // File returns the graph in the form that Build accepts. Building it again gives
 // an equal graph.
 func (g *Graph) File() File {
-	f := File{Name: g.Name, Root: g.Root.ID, Output: g.Output, Mode: g.Mode, Args: g.args}
+	f := File{Name: g.Name, Description: g.Description, Root: g.Root.ID, Output: g.Output, Mode: g.Mode, Args: g.args}
 	for _, n := range g.Nodes {
 		fn := FileNode{ID: n.ID, Op: n.Manifest.Op, Params: map[string]any{}}
 		for _, in := range n.Inputs {
@@ -412,7 +474,7 @@ func (g *Graph) File() File {
 			case int:
 				fn.Params[name] = float64(v)
 			case registry.ScriptArg:
-				fn.Params[name] = map[string]any{"arg": float64(v.Index)}
+				fn.Params[name] = v.JSON()
 			case []string:
 				words := make([]any, len(v))
 				for i, w := range v {

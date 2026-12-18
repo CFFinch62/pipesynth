@@ -57,10 +57,20 @@ type Param struct {
 }
 
 // ScriptArg is a parameter value that is not known until the script runs: its
-// argument number Index, written $1, $2 and so on in a program.
-type ScriptArg struct{ Index int }
+// argument number Index, written $1, $2 and so on in a program. Default, if
+// not nil, is the value to use when the script is run without that argument,
+// written "$2 or 10"; it is a string or an int, already checked.
+type ScriptArg struct {
+	Index   int
+	Default any
+}
 
-func (a ScriptArg) String() string { return fmt.Sprintf("$%d", a.Index) }
+func (a ScriptArg) String() string {
+	if a.Default != nil {
+		return fmt.Sprintf("$%d or %v", a.Index, a.Default)
+	}
+	return fmt.Sprintf("$%d", a.Index)
+}
 
 // MaxScriptArgs is the highest argument number a program may use.
 const MaxScriptArgs = 99

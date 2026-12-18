@@ -657,3 +657,29 @@ func TestValueArgs(t *testing.T) {
 		t.Errorf("bad count: %+v", p)
 	}
 }
+
+func TestOptionalArgs(t *testing.T) {
+	dir := chdir(t)
+	os.WriteFile(filepath.Join(dir, "fruit"), []byte("fig\napple\navocado\n"), 0o644)
+	s := newServer(t, "")
+	src := "arg(1, stdin=true) | sort() | take($2 or 2)\n"
+	var c compiled
+	call(t, s, "compile", request{Source: src}, &c)
+	want := []string{"optional: the sample input if left empty", "optional: 2 if left empty"}
+	if !c.OK || !reflect.DeepEqual(c.ArgHints, want) {
+		t.Fatalf("%q %v", c.ArgHints, c.Errors)
+	}
+	if take := nodeFor(t, c, "take"); take.Values["count"] != "$2 or 2" {
+		t.Errorf("take: %+v", take)
+	}
+	// Empty boxes: the sample is the text, and the default is the count.
+	var p probed
+	call(t, s, "probe", request{Source: src, Node: c.Root, Sample: "c\nb\na\n", Args: []string{"", ""}}, &p)
+	if p.Error != "" || p.Count != 2 || p.Records[0].Text != "a" {
+		t.Errorf("empty: %+v", p)
+	}
+	call(t, s, "probe", request{Source: src, Node: c.Root, Sample: "c\nb\na\n", Args: []string{"fruit", "1"}}, &p)
+	if p.Error != "" || p.Count != 1 || p.Records[0].Text != "apple" {
+		t.Errorf("filled: %+v", p)
+	}
+}

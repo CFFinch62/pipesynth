@@ -11,6 +11,7 @@ type program struct {
 	opts      []option
 	pipelines []*pipeline    // in source order
 	comments  map[int]string // by line
+	indented  map[int]string // the same, with the indentation after the #
 }
 
 type option struct {
@@ -66,6 +67,7 @@ type value struct {
 	kind       valueKind
 	data       any // as encoding/json would decode it
 	ignoreCase bool
+	def        *value // of a valArg: the value after "or", if any
 }
 
 type parser struct {
@@ -78,10 +80,10 @@ type bailout struct{}
 
 func parse(src string, errs *errorList) *program {
 	p := &parser{toks: lex(src), errs: errs}
-	prog := &program{comments: map[int]string{}}
+	prog := &program{comments: map[int]string{}, indented: map[int]string{}}
 	for _, t := range p.toks {
 		if (t.kind == tokNewline || t.kind == tokEOF) && t.text != "" {
-			prog.comments[t.pos.Line] = t.text
+			prog.comments[t.pos.Line], prog.indented[t.pos.Line] = t.text, t.raw
 		}
 	}
 	for {
@@ -303,7 +305,20 @@ func (p *parser) value() value {
 		v.kind, v.data = valNumber, f
 	case t.kind == tokArg:
 		n, _ := strconv.Atoi(t.text)
-		v.kind, v.data = valArg, registry.ScriptArg{Index: n}
+		arg := registry.ScriptArg{Index: n}
+		p.next()
+		// "$2 or 10": the value to use when the script is run without it.
+		if or := p.peek(); or.kind == tokIdent && or.text == "or" {
+			p.next()
+			def := p.value()
+			if def.kind != valString && def.kind != valRegex && def.kind != valNumber {
+				p.fail(def.pos, "the default after \"or\" must be a string, a regex or a number")
+			} else {
+				arg.Default, v.def, v.ignoreCase = def.data, &def, def.ignoreCase
+			}
+		}
+		v.kind, v.data = valArg, arg
+		return v
 	case t.kind == tokIdent && (t.text == "true" || t.text == "false"):
 		v.kind, v.data = valBool, t.text == "true"
 	case t.kind == tokIdent:

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"pipesynth/internal/bundle"
+	"pipesynth/internal/dag"
 	"pipesynth/internal/dsl"
 	"pipesynth/internal/emit"
 	"pipesynth/internal/gap"
@@ -151,14 +152,17 @@ func parseRunArgs(fs *flag.FlagSet, args []string) (string, []string, error) {
 
 // checkArgs reports a wrong number of file arguments in the terms of the
 // program, before anything runs.
-func checkArgs(path string, want int, files []string) error {
-	if len(files) == want {
+func checkArgs(path string, g *dag.Graph, files []string) error {
+	least, most := g.RequiredArgs(), g.Args()
+	switch {
+	case len(files) >= least && len(files) <= most:
 		return nil
-	}
-	if want == 0 {
+	case most == 0:
 		return fmt.Errorf("%s takes no arguments, got %d", path, len(files))
+	case least == most:
+		return fmt.Errorf("%s takes %d argument(s), got %d", path, most, len(files))
 	}
-	return fmt.Errorf("%s takes %d argument(s), got %d", path, want, len(files))
+	return fmt.Errorf("%s takes %d to %d arguments, got %d", path, least, most, len(files))
 }
 
 func addTools(reg *registry.Registry, dir string) error {

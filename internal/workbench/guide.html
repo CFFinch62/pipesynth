@@ -241,7 +241,7 @@ arg(1) | tr("A-Z", "a-z") | extract(/[a-z]+/) | sort() | count_adjacent()
 <pre><code>./pipesynth build -o words.sh words.ps
 ./words.sh essay.txt 10
 ./words.sh ~/notes/draft.txt 3</code></pre>
-<p><code>arg(1)</code> reads the file named by the first argument and takes the same options as <code>file</code>, such as <code>sorted=true</code>. <code>$1</code>, <code>$2</code> and so on stand for the value of a parameter. A script takes exactly as many arguments as the program uses; run with a different number, it prints how to call it and exits with status 2. Every argument up to the highest must be used somewhere, and one may be used more than once.</p>
+<p><code>arg(1)</code> reads the file named by the first argument and takes the same options as <code>file</code>, such as <code>sorted=true</code>. <code>$1</code>, <code>$2</code> and so on stand for the value of a parameter. A script takes as many arguments as the program uses; run with a different number, it prints how to call it and exits with status 2. Every argument up to the highest must be used somewhere, and one may be used more than once.</p>
 <p>The script checks each value before it runs anything: a number must be a whole number in the parameter's range, and a pattern or text must be one line. A bad value is refused with a message such as <code>words.sh: COUNT must be a whole number, at least 0</code>, also with status 2. A value is only ever data: nothing in it is run as a command or read as an option, whatever characters it holds.</p>
 <p>Not every parameter can be an argument. These can:</p>
 <ul>
@@ -249,6 +249,31 @@ arg(1) | tr("A-Z", "a-z") | extract(/[a-z]+/) | sort() | count_adjacent()
   <li>patterns, text and paths that the tool takes as a word of its own, such as <code>match($1)</code>, <code>extract($1)</code>, <code>dir($1)</code> and <code>tr($1, $2)</code>.</li>
 </ul>
 <p>The rest must be written in the program: columns, true-or-false options and delimiters, because the compiler's checks depend on them, and anything that is code, such as the expression of <code>select</code>, the command of <code>exec</code> and the pattern of <code>replace</code>. The <a href="#reference">function reference</a> marks each parameter that can be an argument.</p>
+<h4 id="optional">Arguments that may be left out</h4>
+<p>Give a value a default with <code>or</code>, and let a file be standard input with <code>stdin=true</code>:</p>
+<pre><code><span class="c"># The most common words in a text.</span>
+<span class="c"># Give the text's file, or pipe the text in; then how many words to list.</span>
+
+arg(1, name="text", stdin=true)
+  | tr("A-Z", "a-z") | extract(/[a-z]+/) | sort() | count_adjacent()
+  | sort(col=2, numeric=true, desc=true) | take($2 or 10)</code></pre>
+<pre><code>./words.sh essay.txt 3     <span class="c"># three words</span>
+./words.sh essay.txt       <span class="c"># ten, the default</span>
+./words.sh &lt; essay.txt     <span class="c"># the text from standard input</span>
+cat *.txt | ./words.sh - 3 <span class="c"># - stands for standard input, so that a count can follow</span>
+./words.sh --help
+<span class="out">usage: words.sh [TEXT] [COUNT]
+The most common words in a text.
+Give the text's file, or pipe the text in; then how many words to list.
+TEXT: standard input if left out or -
+COUNT: 10 if left out</span></code></pre>
+<ul>
+  <li>A default is a number, a string or a regex, as the parameter needs: <code>take($2 or 10)</code>, <code>match($1 or /ERROR/)</code>, <code>dir($1 or ".")</code>.</li>
+  <li>Arguments that may be left out come last: once one has a default, every later one needs one too.</li>
+  <li>A file with <code>stdin=true</code> can be read by only one stage, because standard input can be read only once, and the program cannot also use <code>stdin()</code>.</li>
+  <li><code>--help</code> prints how to call the script, the comment that opens the program, and the defaults. Every script that takes arguments has it.</li>
+</ul>
+
 <p>The script names each argument when it says how to call it: a value by its parameter, such as <code>COUNT</code>, and a file as <code>FILE1</code> unless the program names it, as in <code>arg(1, name="text")</code>. For the program above with that name, the line is <code>usage: words.sh TEXT COUNT</code>.</p>
 
 <p>Layout is up to you. A statement continues onto the next line when a line ends with <code>|</code> or the next one starts with it, and line breaks inside parentheses and brackets are ignored. Everything after <code>#</code> on a line is a comment. These two programs are the same:</p>
@@ -376,7 +401,7 @@ fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacen
   <li><strong>Program</strong>, top left: the text of the program.</li>
   <li><strong>Problems</strong>, below it: errors, with their line and column. Click one to go to it.</li>
   <li><strong>Sample input</strong>, bottom left: the text that <code>stdin()</code> reads when you look at a pipe. <strong>Load file…</strong> fills it from a file of up to 16 MiB. The browser remembers the sample for each program.</li>
-  <li><strong>Arguments</strong>: if the script will take <a href="#args">arguments</a>, a box for each appears under the program. Give an example in each, so that pipes have data to show: a file's name, relative to the folder the workbench started in, or a value. A pipe that does not depend on an argument works without it. In a stage's form, write <code>$1</code> as a parameter's value to make it an argument.</li>
+  <li><strong>Arguments</strong>: if the script will take <a href="#args">arguments</a>, a box for each appears under the program. Give an example in each, so that pipes have data to show: a file's name, relative to the folder the workbench started in, or a value. A pipe that does not depend on an argument works without it, and an argument that may be left out can stay empty: the workbench then uses its default, or the sample input for a file with <code>stdin=true</code>. In a stage's form, write <code>$1</code>, or <code>$1 or 10</code>, as a parameter's value to make it an argument.</li>
   <li><strong>Graph</strong>, top right: the program's stages, from the sources at the top to the output at the bottom.</li>
   <li><strong>Inspector</strong>, bottom right: whatever you click in the graph: a pipe's data, a stage's settings, or a tool's code.</li>
 </ul>
@@ -597,7 +622,7 @@ client.close();</code></pre>
   ]
 }</code></pre>
 <ul>
-  <li><code>nodes</code> lists the stages. <code>op</code> is the function's operator name, shown beside each function in the <a href="#reference">reference</a>; <code>inputs</code> names the nodes it reads, in order; <code>params</code> uses the same parameter names as the language. A value that the script takes as an <a href="#args">argument</a>, written <code>$2</code> in the language, is <code>{"arg": 2}</code> here.</li>
+  <li><code>nodes</code> lists the stages. <code>op</code> is the function's operator name, shown beside each function in the <a href="#reference">reference</a>; <code>inputs</code> names the nodes it reads, in order; <code>params</code> uses the same parameter names as the language. A value that the script takes as an <a href="#args">argument</a>, written <code>$2</code> in the language, is <code>{"arg": 2}</code> here, and <code>$2 or 10</code> is <code>{"arg": 2, "default": 10}</code>. <code>description</code>, beside <code>name</code>, is the text that <code>--help</code> prints.</li>
   <li><code>root</code> is the node whose output is the result. <code>output</code>, if given, is a file to write instead of standard output, and <code>mode</code> an optimizer mode.</li>
 </ul>
 <p>The folder <code>examples/</code>, in the source and in each release, has five programs in both forms.</p>

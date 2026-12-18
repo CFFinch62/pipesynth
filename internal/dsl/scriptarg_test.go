@@ -92,3 +92,80 @@ func TestApplyScriptArg(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+// "$2 or 10" gives an argument a default, and the comment that opens a
+// program describes it.
+func TestOptionalScriptArgs(t *testing.T) {
+	g := mustCompile(t, "# Top lines.\n#   Second line.\n\n# not part of it\n@opt mode = \"none\"\n"+
+		`arg(1, stdin=true) | match($2 or /a b/i) | skip($3 or 2) | take($4 or 10) | tr($5 or "x\ty", "z")`)
+	want := []dag.Argument{
+		{Kind: "path", Optional: true, Stdin: true},
+		{Name: "pattern", Kind: "regex", Optional: true, Default: "a b"},
+		{Name: "start_line", Kind: "int", Min: 1, Optional: true, Default: "2"},
+		{Name: "count", Kind: "int", Min: 0, Optional: true, Default: "10"},
+		{Name: "set1", Kind: "string", Optional: true, Default: "x\ty"},
+	}
+	if got := g.Arguments(); !reflect.DeepEqual(got, want) || g.RequiredArgs() != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if g.Description != "Top lines.\n  Second line." {
+		t.Errorf("description %q", g.Description)
+	}
+	for _, n := range g.Nodes {
+		if n.Manifest.DSLName == "match" && n.Params["ignore_case"] != true {
+			t.Errorf("the i flag of a default was dropped: %v", n.Params)
+		}
+	}
+	again, err := dag.Build(g.File(), core(t))
+	if err != nil || !reflect.DeepEqual(again.Arguments(), want) || again.Description != g.Description {
+		t.Errorf("rebuilt: %v", err)
+	}
+	// A comment on the first statement's line, or after it, is not the description.
+	if g := mustCompile(t, "stdin() # here\n  | sort() # there"); g.Description != "" {
+		t.Errorf("description %q", g.Description)
+	}
+
+	reg := core(t)
+	for _, c := range []struct{ src, want string }{
+		{`stdin() | take($1 or "x")`, `1:16: count has a default that must be an integer`},
+		{`stdin() | take($1 or -1)`, `unexpected character "-"`},
+		{`stdin() | take($1 or 1.5)`, `count has a default that must be an integer`},
+		{`stdin() | match($1 or "x")`, `pattern has a default that must be a regex written as /.../`},
+		{`stdin() | tr($1 or /x/)`, `set1 has a default that must not be a regex`},
+		{`stdin() | take($1 or true)`, `the default after "or" must be a string, a regex or a number`},
+		{`stdin() | take($1 or $2)`, `the default after "or" must be a string, a regex or a number`},
+		{`stdin() | take($1 or 5) | skip($1 or 6)`, `$1 has the default "6" here and "5" elsewhere`},
+		{`stdin() | take($1 or 5) | match($2)`, `argument 1 may be left out, so argument 2 after it needs a default too`},
+		{`arg(1, stdin=true) | take($2)`, `argument 1 may be left out, so argument 2 after it needs a default too`},
+		{"stream s = stdin()\narg(1, stdin=true) | zip(s)", `arg(1, stdin=true) may read standard input, which s reads already`},
+		{"stream s = arg(1, stdin=true)\ns | zip(s)", `with stdin=true this stream can have one reader; it has 2`},
+		{"stream s = arg(1)\narg(1, stdin=true) | zip(s)", `with stdin=true only one arg(1) can read the file`},
+		{"stream s = arg(2, stdin=true)\narg(1, stdin=true) | zip(s)", `arg(1) and arg(2) cannot both have stdin=true`},
+		{"stream s = file($1 or \"x\")\narg(1, stdin=true) | zip(s)", `argument 1 is standard input when left out, so it cannot also have a default`},
+	} {
+		_, err := Compile("t.ps", c.src, reg)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s\n got %v\nwant %s", c.src, err, c.want)
+		}
+	}
+
+	// The form shows "$1 or 5" and sets it the same way.
+	take := reg.LookupDSL("take").Param("count")
+	if text, err := ArgText(take, registry.ScriptArg{Index: 1, Default: 5}); err != nil || text != "$1 or 5" {
+		t.Errorf("%q %v", text, err)
+	}
+	match := reg.LookupDSL("match").Param("pattern")
+	if text, err := ArgText(match, registry.ScriptArg{Index: 2, Default: "a/b"}); err != nil || text != `$2 or /a\/b/` {
+		t.Errorf("%q %v", text, err)
+	}
+	if text, err := Literal(take, map[string]any{"arg": 3.0, "default": 7.0}); err != nil || text != "$3 or 7" {
+		t.Errorf("%q %v", text, err)
+	}
+	out, err := Apply("t.ps", "stdin() | take(3)\n", reg, Edit{Op: "set", Node: "take", Params: map[string]any{"count": "$1 or 20"}})
+	if err != nil || out != "stdin() | take(count=$1 or 20)\n" {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if g := mustCompile(t, out); g.Args() != 1 || g.RequiredArgs() != 0 {
+		t.Errorf("%+v", g.Arguments())
+	}
+}

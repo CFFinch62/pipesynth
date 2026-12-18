@@ -27,8 +27,23 @@ func (p *Param) Parse(v any) (any, error) {
 		case arg.Index < 1 || arg.Index > MaxScriptArgs:
 			return nil, fmt.Errorf("names an argument that is not from 1 to %d", MaxScriptArgs)
 		}
+		if arg.Default != nil {
+			if n, isInt := arg.Default.(int); isInt { // as Parse returned it before
+				arg.Default = float64(n)
+			}
+			def, err := p.parseFixed(arg.Default)
+			if err != nil {
+				return nil, fmt.Errorf("has a default that %w", err)
+			}
+			arg.Default = def
+		}
 		return arg, nil
 	}
+	return p.parseFixed(v)
+}
+
+// parseFixed checks a value that is written in the program.
+func (p *Param) parseFixed(v any) (any, error) {
 	switch p.Type {
 	case "bool":
 		if b, ok := v.(bool); ok {
@@ -106,14 +121,16 @@ func (p *Param) Parse(v any) (any, error) {
 }
 
 // AsScriptArg recognizes a ScriptArg, also in the form a JSON graph has it:
-// {"arg": 2}.
+// {"arg": 2}, or {"arg": 2, "default": 10}.
 func AsScriptArg(v any) (ScriptArg, bool) {
 	switch v := v.(type) {
 	case ScriptArg:
 		return v, true
 	case map[string]any:
-		if f, ok := v["arg"].(float64); ok && len(v) == 1 && f == math.Trunc(f) && math.Abs(f) < 1<<31 {
-			return ScriptArg{int(f)}, true
+		f, ok := v["arg"].(float64)
+		def, hasDefault := v["default"]
+		if n := len(v); ok && f == math.Trunc(f) && math.Abs(f) < 1<<31 && (n == 1 || n == 2 && hasDefault && def != nil) {
+			return ScriptArg{Index: int(f), Default: def}, true
 		}
 	}
 	return ScriptArg{}, false
@@ -122,6 +139,19 @@ func AsScriptArg(v any) (ScriptArg, bool) {
 // Var is the shell word for the value of a script argument, once the script
 // has checked it.
 func (a ScriptArg) Var() string { return fmt.Sprintf(`"$arg%d"`, a.Index) }
+
+// JSON returns the argument as a JSON graph writes it.
+func (a ScriptArg) JSON() map[string]any {
+	m := map[string]any{"arg": float64(a.Index)}
+	switch d := a.Default.(type) {
+	case nil:
+	case int:
+		m["default"] = float64(d)
+	default:
+		m["default"] = d
+	}
+	return m
+}
 
 func (p *Param) parseInt(v any) (any, error) {
 	f, ok := v.(float64) // encoding/json decodes every number as float64

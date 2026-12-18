@@ -504,10 +504,7 @@ func Literal(p *registry.Param, v any) (string, error) {
 		return s, nil
 	}
 	if arg, ok := registry.AsScriptArg(v); ok { // as a graph holds one
-		if _, err := p.Parse(arg); err != nil {
-			return "", err
-		}
-		return arg.String(), nil
+		return ArgText(p, arg)
 	}
 	switch p.Type {
 	case "bool":
@@ -543,7 +540,27 @@ func Literal(p *registry.Param, v any) (string, error) {
 	return Quote(s), nil
 }
 
-var scriptArgRE = regexp.MustCompile(`^\$[1-9][0-9]?$`)
+// scriptArgRE matches $2 and "$2 or 10". What follows "or" is copied as it
+// is, and compiling the edited program checks it.
+var scriptArgRE = regexp.MustCompile(`^\$[1-9][0-9]?( or \S.*)?$`)
+
+// ArgText writes a script argument as a program does: $2, or "$2 or 10".
+func ArgText(p *registry.Param, arg registry.ScriptArg) (string, error) {
+	parsed, err := p.Parse(arg)
+	if err != nil {
+		return "", err
+	}
+	arg = parsed.(registry.ScriptArg)
+	text := fmt.Sprintf("$%d", arg.Index)
+	if arg.Default == nil {
+		return text, nil
+	}
+	def, err := Literal(p, arg.Default)
+	if err != nil {
+		return "", err
+	}
+	return text + " or " + def, nil
+}
 
 // regexLiteral writes a regex between slashes. The lexer reads \/ as a slash
 // and keeps every other escape as it is, so a slash is written \/ and other

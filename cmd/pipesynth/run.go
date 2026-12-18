@@ -42,7 +42,7 @@ func runProgram(reg *registry.Registry, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkArgs(path, g.Args(), files); err != nil {
+	if err := checkArgs(path, g, files); err != nil {
 		return err
 	}
 	if g, _, err = opt.Optimize(g, reg); err != nil {

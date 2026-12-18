@@ -48,9 +48,9 @@ func TestTakesScriptArg(t *testing.T) {
 			t.Errorf("%s: TakesScriptArg is %v", name, !want)
 		}
 		// Both forms of the value: from a program, and from a JSON graph.
-		for _, v := range []any{ScriptArg{2}, map[string]any{"arg": 2.0}} {
+		for _, v := range []any{ScriptArg{Index: 2}, map[string]any{"arg": 2.0}} {
 			got, err := p.Parse(v)
-			if want && (err != nil || got != ScriptArg{2}) {
+			if want && (err != nil || got != ScriptArg{Index: 2}) {
 				t.Errorf("%s: %v %v", name, got, err)
 			}
 			if !want && (err == nil || !strings.Contains(err.Error(), "cannot be given when the script runs")) {
@@ -59,7 +59,7 @@ func TestTakesScriptArg(t *testing.T) {
 		}
 	}
 	count := reg.LookupDSL("take").Param("count")
-	for _, v := range []any{ScriptArg{0}, ScriptArg{MaxScriptArgs + 1}, map[string]any{"arg": 1.5}, map[string]any{"arg": 1.0, "x": 1.0}, map[string]any{"arg": "1"}} {
+	for _, v := range []any{ScriptArg{Index: 0}, ScriptArg{Index: MaxScriptArgs + 1}, map[string]any{"arg": 1.5}, map[string]any{"arg": 1.0, "x": 1.0}, map[string]any{"arg": "1"}} {
 		if got, err := count.Parse(v); err == nil {
 			t.Errorf("accepted %v as %v", v, got)
 		}
@@ -76,10 +76,10 @@ func TestCommandWithScriptArgs(t *testing.T) {
 		params map[string]any
 		want   string
 	}{
-		{"take", map[string]any{"count": ScriptArg{3}}, `head -n "$arg3"`},
-		{"skip", map[string]any{"start_line": ScriptArg{12}}, `tail -n +"$arg12"`},
-		{"match", map[string]any{"pattern": ScriptArg{1}, "ignore_case": true}, `grep -aE -i -e "$arg1"`},
-		{"tr", map[string]any{"set1": ScriptArg{1}, "set2": "it's"}, `tr -- "$arg1" 'it'\''s'`},
+		{"take", map[string]any{"count": ScriptArg{Index: 3}}, `head -n "$arg3"`},
+		{"skip", map[string]any{"start_line": ScriptArg{Index: 12}}, `tail -n +"$arg12"`},
+		{"match", map[string]any{"pattern": ScriptArg{Index: 1}, "ignore_case": true}, `grep -aE -i -e "$arg1"`},
+		{"tr", map[string]any{"set1": ScriptArg{Index: 1}, "set2": "it's"}, `tr -- "$arg1" 'it'\''s'`},
 	} {
 		m := reg.LookupDSL(c.fn)
 		if got := strings.Join(m.Command(c.params, nil), " "); got != c.want {
@@ -87,7 +87,7 @@ func TestCommandWithScriptArgs(t *testing.T) {
 		}
 	}
 	// Inside an awk program the value is spliced between quoted pieces.
-	sum := strings.Join(reg.LookupDSL("group_sum").Command(map[string]any{"key_cols": "1", "val_col": 2, "decimals": ScriptArg{1}}, nil), " ")
+	sum := strings.Join(reg.LookupDSL("group_sum").Command(map[string]any{"key_cols": "1", "val_col": 2, "decimals": ScriptArg{Index: 1}}, nil), " ")
 	if !strings.Contains(sum, `'"$arg1"'`) || strings.Count(sum, "$arg1") != 1 {
 		t.Errorf("group_sum: %s", sum)
 	}

@@ -26,6 +26,7 @@ const (
 type token struct {
 	kind       tokenKind
 	text       string // decoded value
+	raw        string // of the token that ends a line: its comment, indented as written
 	ignoreCase bool   // regex had the i flag
 	pos        Pos
 	end        Pos // just after the token
@@ -62,7 +63,9 @@ func lex(src string) []token {
 		}
 		end := Pos{n + 1, utf8.RuneCountInString(line) + 1}
 		comment := strings.TrimSpace(strings.TrimLeft(line[l.i:], "#"))
-		toks = append(toks, token{kind: tokNewline, text: comment, pos: end, end: end})
+		// The same comment with its indentation, for text that is shown as written.
+		raw := strings.TrimRight(strings.TrimPrefix(strings.TrimLeft(line[l.i:], "#"), " "), " \t\r")
+		toks = append(toks, token{kind: tokNewline, text: comment, raw: raw, pos: end, end: end})
 	}
 	// Splitting yields one more line than there are newlines.
 	toks[len(toks)-1].kind = tokEOF

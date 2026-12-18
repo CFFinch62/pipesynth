@@ -78,7 +78,7 @@ func CompileWithPositions(file, src string, reg *registry.Registry) (*dag.Graph,
 func lower(prog *program, errs *errorList, reg *registry.Registry) (*dag.Graph, *lowerer) {
 	l := &lowerer{reg: reg, errorList: errs, pos: map[string]Pos{}, declared: map[string]*declaration{}, streams: map[string]*stream{}}
 	f := l.program(prog)
-	f.Name = pipelineName(errs.file)
+	f.Name, f.Description = pipelineName(errs.file), description(prog)
 	if len(errs.errs) > 0 {
 		return nil, l
 	}
@@ -88,6 +88,32 @@ func lower(prog *program, errs *errorList, reg *registry.Registry) (*dag.Graph, 
 		return nil, l
 	}
 	return g, l
+}
+
+// description is the comment that opens a program, before its first
+// statement: what the compiled script prints for --help.
+func description(prog *program) string {
+	first := 0
+	for _, o := range prog.opts {
+		if first == 0 || o.pos.Line < first {
+			first = o.pos.Line
+		}
+	}
+	for _, pl := range prog.pipelines {
+		if first == 0 || pl.start.Line < first {
+			first = pl.start.Line
+		}
+	}
+	var lines []string
+	for line := 1; line < first; line++ {
+		c, ok := prog.indented[line]
+		if ok {
+			lines = append(lines, c)
+		} else if len(lines) > 0 {
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
@@ -328,6 +354,12 @@ func (l *lowerer) call(st stage, id, pipedID string, piped bool) bool {
 // checkValue returns what is wrong with a value, or "".
 func checkValue(p *registry.Param, v value) string {
 	if v.kind == valArg {
+		if v.def != nil && p.TakesScriptArg() && (p.Type == "regex") != (v.def.kind == valRegex) {
+			if p.Type == "regex" {
+				return "has a default that must be a regex written as /.../"
+			}
+			return "has a default that must not be a regex"
+		}
 		if _, err := p.Parse(v.data); err != nil {
 			return err.Error()
 		}

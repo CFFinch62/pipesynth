@@ -55,7 +55,7 @@ func bench(reg *registry.Registry, args []string) error {
 			return errors.New("the program reads standard input; name a file with -stdin")
 		}
 	}
-	if err := checkArgs(path, g.Args(), files); err != nil {
+	if err := checkArgs(path, g, files); err != nil {
 		return err
 	}
 	g.Output = "" // compare the output instead of writing the file

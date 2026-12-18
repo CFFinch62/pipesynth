@@ -69,7 +69,8 @@ func script(g *dag.Graph, extraDeps []string, bundled bool) Script {
 			b.WriteString(findHere)
 		}
 	}
-	b.WriteString(readArgs(g))
+	args, argStdin := readArgs(g)
+	b.WriteString(args)
 	if e.allow {
 		b.WriteString(allowFunc)
 	}
@@ -83,7 +84,7 @@ func script(g *dag.Graph, extraDeps []string, bundled bool) Script {
 		}
 		fmt.Fprintf(&b, "\ntmp=$(mktemp -d)\ntrap '%s' EXIT\n", cleanup)
 	}
-	if e.stdinFD { // bash gives background jobs /dev/null as stdin
+	if e.stdinFD || argStdin { // bash gives background jobs /dev/null as stdin
 		b.WriteString("exec 3<&0\n")
 	}
 	b.WriteString(e.body.String())
@@ -186,19 +187,49 @@ func filePath(n *dag.Node) string {
 // readArgs is the part of a script that takes its arguments, if the graph
 // reads any. A name that starts with "-" gets "./" in front, as the compiler
 // does for names in the program, so no tool reads it as an option.
-func readArgs(g *dag.Graph) string {
+func readArgs(g *dag.Graph) (text string, stdin bool) {
 	args := g.Arguments()
 	if len(args) == 0 {
-		return ""
+		return "", false
 	}
-	names := make([]string, len(args))
+	names, shown := make([]string, len(args)), make([]string, len(args))
 	for i, a := range args {
 		if names[i] = strings.ToUpper(a.Name); a.Name == "" {
 			names[i] = fmt.Sprintf("FILE%d", i+1)
 		}
+		if shown[i] = names[i]; a.Optional {
+			shown[i] = "[" + names[i] + "]"
+		}
 	}
+	required := g.RequiredArgs()
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nif [ \"$#\" -ne %d ]; then\n  echo \"usage: ${0##*/} %s\" >&2\n  exit 2\nfi\n", len(args), strings.Join(names, " "))
+	// --help says how to run the script and what it does, and the defaults.
+	b.WriteString("\nusage() {\n  echo \"usage: ${0##*/} " + strings.Join(shown, " ") + "\"\n}\n")
+	b.WriteString("if [ \"${1-}\" = --help ]; then\n  usage\n")
+	for _, line := range strings.Split(g.Description, "\n") {
+		if g.Description != "" {
+			b.WriteString("  echo " + shell.Quote(line) + "\n")
+		}
+	}
+	for i, a := range args {
+		switch {
+		case a.Stdin:
+			b.WriteString("  echo " + shell.Quote(names[i]+": standard input if left out or -") + "\n")
+		case a.Optional:
+			b.WriteString("  echo " + shell.Quote(names[i]+": "+a.Default+" if left out") + "\n")
+		}
+	}
+	b.WriteString("  exit 0\nfi\n")
+	switch required {
+	case len(args):
+		fmt.Fprintf(&b, "if [ \"$#\" -ne %d ]; then\n", required)
+	case 0:
+		fmt.Fprintf(&b, "if [ \"$#\" -gt %d ]; then\n", len(args))
+	default:
+		fmt.Fprintf(&b, "if [ \"$#\" -lt %d ] || [ \"$#\" -gt %d ]; then\n", required, len(args))
+	}
+	b.WriteString("  usage >&2\n  exit 2\nfi\n")
+
 	// A part cut from a program takes every argument of the whole, but checks
 	// only the ones it uses: the workbench need not have values for the rest.
 	used := map[int]bool{}
@@ -212,18 +243,27 @@ func readArgs(g *dag.Graph) string {
 			}
 		}
 	}
-	bad := false
 	for i, a := range args {
 		if !used[i+1] {
 			continue
 		}
 		v := fmt.Sprintf("arg%d", i+1)
-		fmt.Fprintf(&b, "%s=${%d}", v, i+1)
+		switch {
+		case a.Stdin:
+			// The script's standard input is kept as descriptor 3, which
+			// background jobs can read too.
+			stdin = true
+			fmt.Fprintf(&b, "%s=${%d--}\nif [ \"$%s\" = - ]; then %s=/dev/fd/3; fi", v, i+1, v, v)
+		case a.Optional:
+			fmt.Fprintf(&b, "%s=%s\nif [ \"$#\" -ge %d ]; then %s=${%d}; fi", v, shell.Quote(a.Default), i+1, v, i+1)
+		default:
+			fmt.Fprintf(&b, "%s=${%d}", v, i+1)
+		}
 		switch a.Kind {
 		case "path":
 			// As the compiler does for names in the program, so that no tool
 			// reads the name as an option.
-			fmt.Fprintf(&b, "; [[ $%s != -* ]] || %s=./$%s\n", v, v, v)
+			fmt.Fprintf(&b, "\n[[ $%s != -* ]] || %s=./$%s\n", v, v, v)
 			fmt.Fprintf(&b, "[ -n \"$%s\" ] || bad %s 'must not be empty'\n", v, names[i])
 		case "int":
 			// Digits only, and few enough that the comparison cannot overflow.
@@ -236,12 +276,8 @@ func readArgs(g *dag.Graph) string {
 			fmt.Fprintf(&b, "\n[[ $%s != *$'\\n'* ]] || bad %s 'must be on one line'\n", v, names[i])
 			fmt.Fprintf(&b, "t=${%s##*[!\\\\]}; (( ${#t} %% 2 == 0 )) || bad %s 'must not end with an unpaired backslash'\n", v, names[i])
 		}
-		bad = true
 	}
-	if !bad {
-		return b.String()
-	}
-	return "\nbad() {\n  echo \"${0##*/}: $1 $2\" >&2\n  exit 2\n}" + b.String()
+	return "\nbad() {\n  echo \"${0##*/}: $1 $2\" >&2\n  exit 2\n}" + b.String(), stdin
 }
 
 func tmpPath(n *dag.Node) string { return `"$tmp/` + n.ID + `"` }

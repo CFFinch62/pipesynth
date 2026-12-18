@@ -108,6 +108,25 @@ func TestRun(t *testing.T) {
 		t.Errorf("bad count: %q %q %d", out, errOut, code)
 	}
 
+	// Arguments that may be left out, and standard input in place of a file.
+	few := write("few.ps", "arg(1, stdin=true) | sort() | take($2 or 1)\n", 0o644)
+	for _, tc := range []struct {
+		stdin string
+		args  []string
+		want  string
+	}{
+		{"q\np\n", nil, "p\n"},
+		{"", []string{"data.txt"}, "x\n"},
+		{"q\np\n", []string{"-", "2"}, "p\nq\n"},
+	} {
+		if out, errOut, code := run(tc.stdin, append([]string{few}, tc.args...)...); out != tc.want || errOut != "" || code != 0 {
+			t.Errorf("%q: %q %q %d", tc.args, out, errOut, code)
+		}
+	}
+	if _, errOut, code := run("", few, "a", "1", "c"); code != 1 || !strings.Contains(errOut, "takes 0 to 2 arguments, got 3") {
+		t.Errorf("too many: %q %d", errOut, code)
+	}
+
 	// A custom tool is found although its directory is not on PATH.
 	write("tools/shout/ps_shout", "#!/bin/sh\ntr a-z A-Z\n", 0o755)
 	write("tools/shout/manifest.json", `{"version": "2.0.0", "manifests": [{

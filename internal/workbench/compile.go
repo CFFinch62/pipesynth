@@ -57,6 +57,7 @@ type compiled struct {
 	Args     int          `json:"args"`      // files the script takes as arguments, which arg sources read
 	ArgNames []string     `json:"arg_names"` // what the program calls each, or ""
 	ArgKinds []string     `json:"arg_kinds"` // path, int, regex or string
+	ArgHints []string     `json:"arg_hints"` // what an argument is when left out, or ""
 	graph    *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
 	reg      *registry.Registry
 	gapOps   map[string]bool
@@ -89,7 +90,7 @@ func (s *Server) compile(req *request) (any, error) {
 // graph, compiled with a placeholder for each of them, so the page can show
 // where the gaps are and probe the pipes that lead to them.
 func (s *Server) compileSource(src string, optimize bool) *compiled {
-	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, ArgNames: []string{}, ArgKinds: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
+	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, ArgNames: []string{}, ArgKinds: []string{}, ArgHints: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
 	name := s.programName()
 	reg := s.registry()
 	g, pos, err := dsl.CompileWithPositions(name, src, reg)
@@ -126,6 +127,14 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 	c.graph, c.reg, c.Root, c.Output, c.Args, c.ArgNames = g, reg, g.Root.ID, g.Output, g.Args(), g.ArgNames()
 	for _, a := range g.Arguments() {
 		c.ArgKinds = append(c.ArgKinds, a.Kind)
+		hint := ""
+		switch {
+		case a.Stdin:
+			hint = "optional: the sample input if left empty"
+		case a.Optional:
+			hint = "optional: " + a.Default + " if left empty"
+		}
+		c.ArgHints = append(c.ArgHints, hint)
 	}
 	streams, args := dsl.Outline(src, pos)
 	c.Streams = append(c.Streams, streams...)
@@ -196,7 +205,9 @@ func formValues(n *dag.Node) map[string]any {
 			v = "[" + strings.Join(quoted, ", ") + "]"
 		}
 		if arg, isArg := v.(registry.ScriptArg); isArg {
-			v = arg.String() // as the program writes it
+			if text, err := dsl.ArgText(p, arg); err == nil {
+				v = text // as the program writes it
+			}
 		}
 		values[p.Name] = v
 	}
@@ -298,6 +309,19 @@ func (s *Server) probe(req *request) (any, error) {
 	if len(req.Args) != cut.Args() {
 		return nil, fmt.Errorf("the program takes %d argument(s), and %d came with the request", cut.Args(), len(req.Args))
 	}
+	// An argument that may be left out, and has no example, gets what the
+	// script would use: its default, or the sample as standard input.
+	args := slices.Clone(req.Args)
+	for i, a := range cut.Arguments() {
+		switch {
+		case args[i] != "" || !a.Optional:
+		case a.Stdin:
+			args[i] = "-"
+		default:
+			args[i] = a.Default
+		}
+	}
+	req = &request{Source: req.Source, Node: req.Node, Sample: req.Sample, Args: args}
 	for _, n := range cut.Nodes {
 		used := []int{}
 		if i, ok := n.Params["index"].(int); ok && n.Manifest.Op == "SourceArg" {

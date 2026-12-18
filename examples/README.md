@@ -10,7 +10,7 @@ Five programs, each as a `.ps` program and as the same pipeline in a `.json` gra
 | `user_spending` | Total spending per user, from two tables joined on the user id | `users.tsv`, `tx.tsv` |
 | `duplicate_files` | Files whose content already appeared under another path | every file under the current folder |
 
-`common_words` is the simplest and a good one to read first. Its script takes arguments: `arg(1)` reads the file you name, and `take($2)` lists as many words as you ask for. The others name their files in the program.
+`common_words` is the simplest and a good one to read first. Its script takes arguments: `arg(1)` reads the file you name, or standard input, and `take($2 or 10)` lists as many words as you ask for, ten if you do not say. Run the script with `--help` to see this. The others name their files in the program.
 
 ## Run one
 
@@ -37,6 +37,6 @@ cd examples/data
 ../../pipesynth workbench ../page_hits.ps
 ```
 
-Open the address it prints, then click any arrow in the graph to see the records that pass through it. For `common_words`, first type `essay.txt` and `10` in the two argument boxes under the program.
+Open the address it prints, then click any arrow in the graph to see the records that pass through it. For `common_words`, first type `essay.txt` in the first argument box under the program, or paste a text into the sample input.
 
 `go test ./examples` runs every example, in both forms, and compares the output with `expected/`.

@@ -34,10 +34,11 @@
       "category": "ingest",
       "algebraic_op": "SourceArg",
       "dsl_name": "arg",
-      "description": "Read the file named by an argument of the script: arg(1) reads the first. A name, as in arg(1, name=\"log\"), is what the script calls the argument when it says how to run it. Set sorted (and sorted_col) only if the file is already in LC_ALL=C order.",
+      "description": "Read the file named by an argument of the script: arg(1) reads the first. A name, as in arg(1, name=\"log\"), is what the script calls the argument when it says how to run it. With stdin=true the argument may be left out, or be -, to read standard input. Set sorted (and sorted_col) only if the file is already in LC_ALL=C order.",
       "params": [
         {"name": "index", "type": "int", "required": true, "min": 1},
         {"name": "name", "type": "string"},
+        {"name": "stdin", "type": "bool", "default": false},
         {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
         {"name": "sorted", "type": "bool", "default": false},
         {"name": "sorted_col", "type": "column"}

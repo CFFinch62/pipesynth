@@ -1113,7 +1113,7 @@ function argFiles() {
 
 function renderArgs() {
   const n = state.good?.args || 0;
-  const names = [...(state.good?.arg_names || []), ...(state.good?.arg_kinds || [])].join("\n");
+  const names = [...(state.good?.arg_names || []), ...(state.good?.arg_kinds || []), ...(state.good?.arg_hints || [])].join("\n");
   if (ui.args.childElementCount === n + (n ? 1 : 0) && ui.args.dataset.names === names) return; // keep the box being typed in
   ui.args.dataset.names = names;
   ui.args.hidden = n === 0;
@@ -1123,7 +1123,7 @@ function renderArgs() {
   const what = { path: "a file name", int: "a whole number", regex: "a pattern", string: "text" };
   for (let i = 0; i < n; i++) {
     const id = "arg-file-" + (i + 1);
-    const input = el("input", { id, spellcheck: "false", autocomplete: "off", placeholder: what[state.good.arg_kinds[i]] || "a value" });
+    const input = el("input", { id, spellcheck: "false", autocomplete: "off", placeholder: state.good.arg_hints[i] || what[state.good.arg_kinds[i]] || "a value" });
     input.value = state.argFiles[i] || "";
     input.addEventListener("input", () => {
       state.argFiles[i] = input.value;
@@ -1246,7 +1246,7 @@ async function start() {
   try {
     sample = localStorage.getItem(sampleKey());
     const files = JSON.parse(localStorage.getItem(argsKey()) || "[]");
-    if (Array.isArray(files)) state.argFiles = files.map(String);
+    if (Array.isArray(files)) state.argFiles = files.map((f) => (f == null ? "" : String(f))); // a box left empty is stored as null
   } catch { /* storage off, or not what this page stored */ }
   ui.sample.value = sample ?? "pear\napple\nfig\napple\nbanana\nfig\ncherry\n";
   sampleChanged();

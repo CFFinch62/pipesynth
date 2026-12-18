@@ -1,13 +1,14 @@
 {
   "name": "common_words",
+  "description": "The most common words in a text, with how often each occurs.\nGive the text's file, or pipe the text in; then how many words to list.\n    common_words.sh essay.txt 5\n    common_words.sh < essay.txt",
   "root": "top",
   "nodes": [
-    {"id": "text", "op": "SourceArg", "params": {"index": 1, "name": "text"}},
+    {"id": "text", "op": "SourceArg", "params": {"index": 1, "name": "text", "stdin": true}},
     {"id": "lower", "op": "CharMap", "inputs": ["text"], "params": {"set1": "A-Z", "set2": "a-z"}},
     {"id": "words", "op": "ExtractMatches", "inputs": ["lower"], "params": {"pattern": "[a-z]+"}},
     {"id": "grouped", "op": "Sort", "inputs": ["words"]},
     {"id": "counts", "op": "CountAdjacent", "inputs": ["grouped"]},
     {"id": "ranked", "op": "Sort", "inputs": ["counts"], "params": {"col": 2, "numeric": true, "desc": true}},
-    {"id": "top", "op": "TakeFirst", "inputs": ["ranked"], "params": {"count": {"arg": 2}}}
+    {"id": "top", "op": "TakeFirst", "inputs": ["ranked"], "params": {"count": {"arg": 2, "default": 10}}}
   ]
 }
