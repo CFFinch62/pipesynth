@@ -39,6 +39,20 @@ jobs:
         # Never fails: it records how this system's comm checks order.
         run: go test ./internal/emit -run TestCommOrderCheck -v
 
+  stock-macos:
+    # A survey, not a check: the scripts PipeSynth writes need bash 4 and the
+    # GNU tools, which macOS does not have. This job runs the script tests
+    # with what macOS ships, to list what would have to change. It may fail.
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: bash --version | head -1
+      - run: go test ./internal/emit ./examples 2>&1 | grep -E '^(---|FAIL|ok|panic)' | sort | uniq -c | sort -rn | head -200; exit "${PIPESTATUS[0]}"
+
   oldest-go:
     # go.mod promises Go 1.22.
     runs-on: ubuntu-latest
