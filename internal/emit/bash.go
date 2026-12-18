@@ -42,9 +42,14 @@ func script(g *dag.Graph, extraDeps []string, bundled bool) Script {
 			e.statement(n, ` > `+tmpPath(n))
 		}
 	}
-	if g.Output == "" {
+	switch {
+	case g.OutputArg != nil:
+		e.statement(g.Root, " > "+tmpPath(g.Root))
+		fmt.Fprintf(&e.body, "cat %s > %s\n", tmpPath(g.Root), g.OutputArg.Var())
+		e.deps["cat"] = true
+	case g.Output == "":
 		e.statement(g.Root, "")
-	} else {
+	default:
 		// Write the file only once everything has succeeded. This also makes it
 		// safe for the output to be one of the inputs.
 		e.statement(g.Root, " > "+tmpPath(g.Root))
@@ -233,6 +238,9 @@ func readArgs(g *dag.Graph) (text string, stdin bool) {
 	// A part cut from a program takes every argument of the whole, but checks
 	// only the ones it uses: the workbench need not have values for the rest.
 	used := map[int]bool{}
+	if g.OutputArg != nil {
+		used[g.OutputArg.Index] = true
+	}
 	for _, n := range g.Nodes {
 		if n.Manifest.Op == "SourceArg" {
 			used[n.Params["index"].(int)] = true

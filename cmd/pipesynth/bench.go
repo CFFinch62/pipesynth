@@ -58,7 +58,7 @@ func bench(reg *registry.Registry, args []string) error {
 	if err := checkArgs(path, g, files); err != nil {
 		return err
 	}
-	g.Output = "" // compare the output instead of writing the file
+	g.Output, g.OutputArg = "", nil // compare the output instead of writing the file
 	better, notes, err := opt.Optimize(g, reg)
 	if err != nil {
 		return err

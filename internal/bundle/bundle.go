@@ -32,9 +32,11 @@ type Info struct {
 	Files    []string `json:"reads_files"`    // relative to the working directory
 	Args     int      `json:"arguments"`      // files to name when running it
 	ArgNames []string `json:"argument_names"` // what the program calls each, or ""
-	Output   string   `json:"output"`         // "stdout" or a file
-	Requires []string `json:"requires"`       // system tools
-	Tools    []Tool   `json:"tools"`
+	Output   string   `json:"output"`         // "stdout", a file, or "argument"
+	// OutputArg is the number of the argument that names the output file.
+	OutputArg int      `json:"output_argument,omitempty"`
+	Requires  []string `json:"requires"` // system tools
+	Tools     []Tool   `json:"tools"`
 
 	// Warnings are for the person building the bundle.
 	Warnings []string `json:"-"`
@@ -87,7 +89,10 @@ func Write(path string, g *dag.Graph) (*Info, error) {
 
 func collect(g *dag.Graph) (*Info, []file, error) {
 	info := &Info{Format: 1, Name: g.Name, Entry: "run.sh", Output: g.Output, Args: g.Args(), ArgNames: g.ArgNames(), Files: []string{}, Tools: []Tool{}}
-	if info.Output == "" {
+	switch {
+	case g.OutputArg != nil:
+		info.Output, info.OutputArg = "argument", g.OutputArg.Index
+	case info.Output == "":
 		info.Output = "stdout"
 	}
 	var files []file

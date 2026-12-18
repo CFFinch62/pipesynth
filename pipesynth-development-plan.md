@@ -160,6 +160,7 @@ ESCAPE         = '\' ANY_CHAR ;
 NUMBER         = [0-9]+ ( '.' [0-9]+ )? ;
 BOOLEAN        = "true" | "false" ;
 SCRIPT_ARG     = '$' [1-9] [0-9]? [ "or" ( STRING | REGEX | NUMBER ) ] ;
+(* in emit: stdout, a STRING, or a SCRIPT_ARG whose default, if any, is a STRING *)
 ```
 
 Rules beyond the grammar:
@@ -167,7 +168,7 @@ Rules beyond the grammar:
 * **Streams:** must be defined before use, defined once, and used at least once. A bare name in an argument list is a stream. Piping into a function supplies its first stream, so `a | join(b)` equals `join(a, b)`.
 * **Arguments:** positional values fill parameters in the order `pipesynth ops` lists them and come before named ones. Regex parameters take only `/.../`; the `i` flag sets `ignore_case`.
 * **Script arguments:** `arg(1)` is a source that reads the file named by the script's first argument, and `$2` in place of a value takes it from the second. A script takes exactly as many arguments as its program uses and checks each before it runs anything. Only a value that the compiler does not need, and that cannot be read as code where the command puts it, may be `$n`: a whole number anywhere, and a pattern, text or path that is a word of its own in the command. A JSON graph writes `$2` as `{"arg": 2}`. `$2 or 10` gives a default, and `arg(1, stdin=true)` reads standard input when the file is left out or is `-`; arguments that may be left out come last. A script that takes arguments answers `--help` with its usage line, the comment that opens the program, and the defaults.
-* **Output:** exactly one pipeline is not a `stream` definition, and it produces the output. Without `emit` it writes to stdout. `emit("file")` writes the file only after every stage has succeeded, so the file may also be an input.
+* **Output:** exactly one pipeline is not a `stream` definition, and it produces the output. Without `emit` it writes to stdout. `emit("file")` writes the file only after every stage has succeeded, so the file may also be an input. `emit($2)` writes the file that the script's second argument names, and `emit($2 or "out.txt")` gives it a default.
 * **Reserved words:** `stream`, `emit`, `stdout`, `true` and `false`.
 * **Options:** `@opt mode` is `"fastest"` (the default), `"smallest"` or `"none"`; see Section 6.2. `@opt locale` can only be `"C"`.
 

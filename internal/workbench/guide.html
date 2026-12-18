@@ -270,6 +270,7 @@ COUNT: 10 if left out</span></code></pre>
 <ul>
   <li>A default is a number, a string or a regex, as the parameter needs: <code>take($2 or 10)</code>, <code>match($1 or /ERROR/)</code>, <code>dir($1 or ".")</code>.</li>
   <li>Arguments that may be left out come last: once one has a default, every later one needs one too.</li>
+  <li>The file to write can be an argument too: <code>emit($2)</code>, or <code>emit($2 or "report.txt")</code> to give it a default. As with <code>emit("file")</code>, the file is replaced only when the script succeeds. It cannot be the same argument as a file the program reads with <code>arg()</code>, but the two arguments may name the same file when the script runs.</li>
   <li>A file with <code>stdin=true</code> can be read by only one stage, because standard input can be read only once, and the program cannot also use <code>stdin()</code>.</li>
   <li><code>--help</code> prints how to call the script, the comment that opens the program, and the defaults. Every script that takes arguments has it.</li>
 </ul>
@@ -329,7 +330,7 @@ join(users, tx)
 <pre><code>file("app.log")
   | match(/error/i)
   | emit("errors.txt")      <span class="c"># or emit(stdout)</span></code></pre>
-<p><code>emit("file")</code> replaces the file only after every stage has succeeded, so a failed run never leaves a half-written file, and the output file may also be one of the inputs. Nothing can follow <code>emit</code>, and it cannot be used inside a stream definition.</p>
+<p><code>emit("file")</code> replaces the file only after every stage has succeeded, so a failed run never leaves a half-written file, and the output file may also be one of the inputs. Nothing can follow <code>emit</code>, and it cannot be used inside a stream definition. <code>emit($2)</code> writes the file that an <a href="#args">argument of the script</a> names.</p>
 <p>To save a copy of the data part-way through as well, use <code>tee("copy.txt")</code> as a stage. The copy is complete even if a later stage, such as <code>take</code>, stops reading early.</p>
 
 <h3 id="records">Records and columns</h3>

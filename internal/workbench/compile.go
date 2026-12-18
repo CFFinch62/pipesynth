@@ -45,22 +45,25 @@ type diagnostic struct {
 }
 
 type compiled struct {
-	OK       bool         `json:"ok"`
-	Nodes    []node       `json:"nodes"`
-	Root     string       `json:"root"`
-	Output   string       `json:"output"` // a file name, or "" for standard output
-	Errors   []diagnostic `json:"errors"`
-	Streams  []string     `json:"streams"`   // the streams the program defines
-	Script   string       `json:"script"`    // optimized, as export writes it
-	Changes  []string     `json:"changes"`   // what the optimizer did
-	Gaps     []gapInfo    `json:"gaps"`      // functions no tool provides; the graph has placeholders for them
-	Args     int          `json:"args"`      // files the script takes as arguments, which arg sources read
-	ArgNames []string     `json:"arg_names"` // what the program calls each, or ""
-	ArgKinds []string     `json:"arg_kinds"` // path, int, regex or string
-	ArgHints []string     `json:"arg_hints"` // what an argument is when left out, or ""
-	graph    *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
-	reg      *registry.Registry
-	gapOps   map[string]bool
+	OK     bool   `json:"ok"`
+	Nodes  []node `json:"nodes"`
+	Root   string `json:"root"`
+	Output string `json:"output"` // a file name, or "" for standard output
+	// OutputArg is how the program writes an output file that an argument
+	// names, such as $2, or "" if none does.
+	OutputArg string       `json:"output_arg"`
+	Errors    []diagnostic `json:"errors"`
+	Streams   []string     `json:"streams"`   // the streams the program defines
+	Script    string       `json:"script"`    // optimized, as export writes it
+	Changes   []string     `json:"changes"`   // what the optimizer did
+	Gaps      []gapInfo    `json:"gaps"`      // functions no tool provides; the graph has placeholders for them
+	Args      int          `json:"args"`      // files the script takes as arguments, which arg sources read
+	ArgNames  []string     `json:"arg_names"` // what the program calls each, or ""
+	ArgKinds  []string     `json:"arg_kinds"` // path, int, regex or string
+	ArgHints  []string     `json:"arg_hints"` // what an argument is when left out, or ""
+	graph     *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
+	reg       *registry.Registry
+	gapOps    map[string]bool
 }
 
 // gapInfo is what the Gap Builder shows before a tool exists.
@@ -125,6 +128,9 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 		c.OK = true
 	}
 	c.graph, c.reg, c.Root, c.Output, c.Args, c.ArgNames = g, reg, g.Root.ID, g.Output, g.Args(), g.ArgNames()
+	if g.OutputArg != nil {
+		c.OutputArg = g.OutputArg.String()
+	}
 	for _, a := range g.Arguments() {
 		c.ArgKinds = append(c.ArgKinds, a.Kind)
 		hint := ""

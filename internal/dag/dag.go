@@ -18,11 +18,14 @@ import (
 type File struct {
 	Name string `json:"name"`
 	// Description says what the pipeline does; the script prints it for --help.
-	Description string     `json:"description,omitempty"`
-	Root        string     `json:"root"`
-	Output      string     `json:"output,omitempty"` // file to write; stdout if empty
-	Mode        string     `json:"mode,omitempty"`   // one of Modes; the first if empty
-	Nodes       []FileNode `json:"nodes"`
+	Description string `json:"description,omitempty"`
+	Root        string `json:"root"`
+	Output      string `json:"output,omitempty"` // file to write; stdout if empty
+	// OutputArg names the file to write as an argument of the script instead:
+	// {"arg": 3}, or {"arg": 3, "default": "out.txt"}.
+	OutputArg map[string]any `json:"output_arg,omitempty"`
+	Mode      string         `json:"mode,omitempty"` // one of Modes; the first if empty
+	Nodes     []FileNode     `json:"nodes"`
 
 	// Args is set in a part cut from a larger graph: the arguments the whole
 	// program takes, which the part must take too.
@@ -45,9 +48,10 @@ type Graph struct {
 	Name        string
 	Description string
 	Root        *Node
-	Output      string  // file to write; stdout if empty
-	Mode        string  // one of Modes
-	Nodes       []*Node // topological order, inputs before consumers
+	Output      string              // file to write; stdout if empty
+	OutputArg   *registry.ScriptArg // the file to write, if an argument names it
+	Mode        string              // one of Modes
+	Nodes       []*Node             // topological order, inputs before consumers
 
 	args []Argument
 }
@@ -200,7 +204,31 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		return nil, fmt.Errorf("mode must be one of %s", strings.Join(Modes, ", "))
 	}
 
-	g := &Graph{Name: f.Name, Description: f.Description, Root: root, Output: output, Mode: mode}
+	var outputArg *registry.ScriptArg
+	if f.OutputArg != nil {
+		arg, ok := registry.AsScriptArg(map[string]any(f.OutputArg))
+		def, isText := arg.Default.(string)
+		switch {
+		case output != "":
+			fail("output and output_arg cannot both be given")
+		case !ok || arg.Default != nil && !isText:
+			fail(`output_arg must be {"arg": n}, or {"arg": n, "default": "a file name"}`)
+		case arg.Index < 1 || arg.Index > registry.MaxScriptArgs:
+			fail("output_arg names an argument that is not from 1 to %d", registry.MaxScriptArgs)
+		default:
+			if isText {
+				path, err := (&registry.Param{Type: "path"}).Parse(def)
+				if err != nil {
+					fail("output_arg has a default that %w", err)
+				} else {
+					arg.Default = path
+				}
+			}
+			outputArg = &arg
+		}
+	}
+
+	g := &Graph{Name: f.Name, Description: f.Description, Root: root, Output: output, OutputArg: outputArg, Mode: mode}
 	const visiting, done = 1, 2
 	state := map[*Node]int{}
 	var visit func(n *Node, path []string) error
@@ -237,7 +265,7 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 		failNode(n.ID, "output is never used by root %q", f.Root)
 	}
 	if g.args = f.Args; g.args == nil {
-		g.args = findArguments(g.Nodes[:reachable], fail, failNode)
+		g.args = findArguments(g.Nodes[:reachable], outputArg, fail, failNode)
 	}
 	stdin := ""
 	a := adapter{reg: reg, taken: nodes, made: map[*Node]*Node{}}
@@ -284,7 +312,15 @@ var kindWords = map[string]string{"path": "a file or folder", "int": "a whole nu
 
 // findArguments works out the arguments a script takes from the arg sources
 // and from the parameters that are given $1, $2 and so on.
-func findArguments(nodes []*Node, fail func(string, ...any), failNode func(string, string, ...any)) []Argument {
+func findArguments(nodes []*Node, output *registry.ScriptArg, fail func(string, ...any), failNode func(string, string, ...any)) []Argument {
+	// The output file has no node: what is wrong with it is said of the graph.
+	failAt := func(n *Node, format string, a ...any) {
+		if n == nil {
+			fail("the output: "+format, a...)
+		} else {
+			failNode(n.ID, format, a...)
+		}
+	}
 	var args []Argument
 	var used, named []bool
 	readers := map[int]int{} // arg sources for each argument
@@ -297,12 +333,12 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 		case !used[i]:
 			a.Kind = kind
 		case a.Kind != kind:
-			failNode(n.ID, "$%d is %s here and %s elsewhere", index, kindWords[kind], kindWords[a.Kind])
+			failAt(n, "$%d is %s here and %s elsewhere", index, kindWords[kind], kindWords[a.Kind])
 		}
 		if def != nil {
 			switch text := fmt.Sprint(def); {
 			case a.Optional && !a.Stdin && a.Default != text:
-				failNode(n.ID, "$%d has the default %q here and %q elsewhere", index, text, a.Default)
+				failAt(n, "$%d has the default %q here and %q elsewhere", index, text, a.Default)
 			default:
 				a.Optional, a.Default = true, text
 			}
@@ -311,9 +347,9 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 		switch {
 		case name == "" || named[i] && !explicit:
 		case !validArgName.MatchString(name):
-			failNode(n.ID, "the name %q must be letters, digits and '_', starting with a letter", name)
+			failAt(n, "the name %q must be letters, digits and '_', starting with a letter", name)
 		case named[i] && a.Name != name:
-			failNode(n.ID, "argument %d is called %q here and %q elsewhere", index, name, a.Name)
+			failAt(n, "argument %d is called %q here and %q elsewhere", index, name, a.Name)
 		case explicit:
 			a.Name, named[i] = name, true
 		case a.Name == "":
@@ -349,6 +385,16 @@ func findArguments(nodes []*Node, fail func(string, ...any), failNode func(strin
 				}
 				use(n, arg.Index, p.Type, min, p.Name, false, arg.Default)
 			}
+		}
+	}
+	if output != nil {
+		var def any
+		if output.Default != nil {
+			def = output.Default
+		}
+		use(nil, output.Index, "path", 0, "output", false, def)
+		if readers[output.Index] > 0 {
+			fail("argument %d is a file the program reads, so it cannot also be the file it writes", output.Index)
 		}
 	}
 	stdinArg, optional := 0, 0
@@ -449,7 +495,7 @@ func (g *Graph) Upto(id string, reg *registry.Registry) (*Graph, error) {
 	}
 	mark(root)
 	f := g.File()
-	f.Root, f.Output = id, ""
+	f.Root, f.Output, f.OutputArg = id, "", nil
 	nodes := f.Nodes[:0]
 	for _, fn := range f.Nodes {
 		if keep[fn.ID] {
@@ -464,6 +510,9 @@ func (g *Graph) Upto(id string, reg *registry.Registry) (*Graph, error) {
 // an equal graph.
 func (g *Graph) File() File {
 	f := File{Name: g.Name, Description: g.Description, Root: g.Root.ID, Output: g.Output, Mode: g.Mode, Args: g.args}
+	if g.OutputArg != nil {
+		f.OutputArg = g.OutputArg.JSON()
+	}
 	for _, n := range g.Nodes {
 		fn := FileNode{ID: n.ID, Op: n.Manifest.Op, Params: map[string]any{}}
 		for _, in := range n.Inputs {

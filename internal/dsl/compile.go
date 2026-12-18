@@ -168,6 +168,9 @@ func (l *lowerer) program(prog *program) dag.File {
 			f.Root = l.pipeline(pl)
 			if pl.sink != nil {
 				f.Output = pl.sink.path
+				if pl.sink.arg != nil {
+					f.OutputArg = pl.sink.arg.JSON()
+				}
 			}
 			continue
 		}

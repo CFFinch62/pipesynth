@@ -47,7 +47,8 @@ type arg struct {
 
 type sink struct {
 	pos  Pos
-	path string // "" for stdout
+	path string              // "" for stdout
+	arg  *registry.ScriptArg // the file, if an argument of the script names it
 }
 
 type valueKind int
@@ -250,8 +251,20 @@ func (p *parser) emit(pos Pos) *sink {
 	case t.kind == tokIdent && t.text == "stdout":
 	case t.kind == tokString && t.text != "":
 		s.path = t.text
+	case t.kind == tokArg:
+		// emit($2), or emit($2 or "out.txt"): the file is named when the
+		// script runs.
+		v := p.value()
+		arg := v.data.(registry.ScriptArg)
+		if v.def != nil && (v.def.kind != valString || v.def.data == "") {
+			p.fail(v.def.pos, "the default after \"or\" must be a file name in quotes")
+			arg.Default = nil
+		}
+		s.arg = &arg
+		p.expect(")", "to close emit at "+pos.String())
+		return s
 	default:
-		p.unexpected("stdout or a file name in quotes")
+		p.unexpected("stdout, a file name in quotes, or an argument such as $2")
 	}
 	p.next()
 	p.expect(")", "to close emit at "+pos.String())

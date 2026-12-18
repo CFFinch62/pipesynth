@@ -160,7 +160,7 @@ func TestErrors(t *testing.T) {
 		{`stream emit = stdin()`, `1:8: "emit" is reserved`},
 		{`stream s = stdin() | emit(stdout)`, `1:22: emit cannot be used inside a stream definition`},
 		{`emit(stdout)`, `1:1: emit needs a stream piped into it`},
-		{`stdin() | emit(out)`, `1:16: expected stdout or a file name in quotes, found "out"`},
+		{`stdin() | emit(out)`, `1:16: expected stdout, a file name in quotes, or an argument such as $2, found "out"`},
 		{`stdin() | emit(stdout) | sort()`, `1:26: nothing can follow emit`},
 		{`stdin() | sort(col=x)`, `1:20: col needs a quoted string`},
 		{`@set x = 1`, `1:1: unknown directive @set`},

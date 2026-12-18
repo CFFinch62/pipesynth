@@ -9,6 +9,32 @@ import (
 	"pipesynth/internal/registry"
 )
 
+// emit($2) writes the file that an argument names.
+func TestOutputArg(t *testing.T) {
+	g := mustCompile(t, "arg(1) | sort()\n  | emit($2 or \"-out.txt\")")
+	want := []dag.Argument{{Kind: "path"}, {Name: "output", Kind: "path", Optional: true, Default: "./-out.txt"}}
+	if got := g.Arguments(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+	if g.Output != "" || g.OutputArg == nil || *g.OutputArg != (registry.ScriptArg{Index: 2, Default: "./-out.txt"}) {
+		t.Errorf("output %q, %v", g.Output, g.OutputArg)
+	}
+	again, err := dag.Build(g.File(), core(t))
+	if err != nil || again.OutputArg == nil || *again.OutputArg != *g.OutputArg || !reflect.DeepEqual(again.Arguments(), want) {
+		t.Errorf("rebuilt: %v, %+v", err, again)
+	}
+	// A part of the program writes to standard output, and still takes both.
+	part, err := g.Upto(g.Nodes[0].ID, core(t))
+	if err != nil || part.OutputArg != nil || part.Args() != 2 {
+		t.Errorf("part: %v, %+v", err, part)
+	}
+	// A name given for the argument's number elsewhere does not clash.
+	g = mustCompile(t, `arg(1) | match($3) | emit($2)`)
+	if got := g.ArgNames(); !reflect.DeepEqual(got, []string{"", "output", "pattern"}) {
+		t.Errorf("names %q", got)
+	}
+}
+
 // $1, $2 and so on stand for values that the script takes as arguments.
 func TestScriptArgs(t *testing.T) {
 	g := mustCompile(t, `arg(1) | match($2) | sort() | skip(start_line=$4) | take($3)`)
@@ -54,6 +80,13 @@ func TestScriptArgs(t *testing.T) {
 		{`stdin() | take($2)`, `the script would take 2 arguments, but nothing uses argument 1`},
 		{`stdin() | take($1) | match($1)`, `$1 is a pattern here and a whole number elsewhere`},
 		{`arg(1) | take($1)`, `$1 is a whole number here and a file or folder elsewhere`},
+		{`arg(1) | sort() | emit($1)`, `argument 1 is a file the program reads, so it cannot also be the file it writes`},
+		{`arg(1) | sort() | emit($3)`, `the script would take 3 arguments, but nothing uses argument 2`},
+		{`arg(1) | sort() | emit($2 or 5)`, `1:30: the default after "or" must be a file name in quotes`},
+		{`arg(1) | sort() | emit($2 or "")`, `1:30: the default after "or" must be a file name in quotes`},
+		{`arg(1) | sort() | emit($2 or "a.txt") | take($3)`, `1:41: nothing can follow emit`},
+		{`stdin() | take($1 or 5) | emit($2)`, `argument 1 may be left out, so argument 2 after it needs a default too`},
+		{`stdin() | emit(5)`, `stdout, a file name in quotes, or an argument such as $2`},
 	} {
 		_, err := Compile("t.ps", c.src, core(t))
 		if err == nil || !strings.Contains(err.Error(), c.want) {

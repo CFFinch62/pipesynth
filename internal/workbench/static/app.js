@@ -321,7 +321,7 @@ const NODE_H = 44, ADAPTER_H = 26, ROW_GAP = 48, COL_GAP = 26, PAD = 20;
 function graphNodes() {
   const r = state.good;
   const nodes = r.nodes.map((n) => ({ ...n }));
-  nodes.push({ id: SINK, fn: r.output ? `emit("${r.output}")` : "stdout", params: [], inputs: [r.root], sink: true, line: 0 });
+  nodes.push({ id: SINK, fn: r.output_arg ? `emit(${r.output_arg})` : r.output ? `emit("${r.output}")` : "stdout", params: [], inputs: [r.root], sink: true, line: 0 });
   return nodes;
 }
 
