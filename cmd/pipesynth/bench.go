@@ -8,13 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
 	"pipesynth/internal/dag"
 	"pipesynth/internal/emit"
 	"pipesynth/internal/opt"
+	"pipesynth/internal/program"
 	"pipesynth/internal/registry"
 )
 
@@ -42,7 +42,7 @@ func bench(reg *registry.Registry, args []string) error {
 	if err := addTools(reg, *tools); err != nil {
 		return err
 	}
-	g, err := load(reg, path, *mode)
+	g, err := program.Load(reg, path, *mode)
 	if err != nil {
 		return err
 	}
@@ -167,23 +167,3 @@ func ratio(before, after float64) string {
 	}
 	return "about the same"
 }
-
-// load reads a program or a JSON graph. mode, if set, replaces the program's own.
-func load(reg *registry.Registry, path, mode string) (*dag.Graph, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	g, err := parse(reg, path, data)
-	if err != nil {
-		return nil, err
-	}
-	if mode != "" {
-		f := g.File()
-		f.Mode = mode
-		return dag.Build(f, reg)
-	}
-	return g, nil
-}
-
-func isJSON(path string) bool { return strings.HasSuffix(path, ".json") }

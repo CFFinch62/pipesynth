@@ -10,11 +10,11 @@ import (
 	"strings"
 
 	"pipesynth/internal/bundle"
-	"pipesynth/internal/dag"
 	"pipesynth/internal/dsl"
 	"pipesynth/internal/emit"
 	"pipesynth/internal/gap"
 	"pipesynth/internal/opt"
+	"pipesynth/internal/program"
 	"pipesynth/internal/registry"
 	"pipesynth/internal/shell"
 )
@@ -118,7 +118,7 @@ func gaps(reg *registry.Registry, args []string) error {
 	if err != nil {
 		return err
 	}
-	if isJSON(path) {
+	if program.IsJSON(path) {
 		return errors.New("gaps reads pipeline programs, not JSON graphs")
 	}
 	if err := reg.AddTools(*tools); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -179,7 +179,7 @@ func build(reg *registry.Registry, args []string) error {
 	if err := addTools(reg, *tools); err != nil {
 		return err
 	}
-	g, err := load(reg, path, *mode)
+	g, err := program.Load(reg, path, *mode)
 	if err != nil {
 		return err
 	}
@@ -215,19 +215,4 @@ func build(reg *registry.Registry, args []string) error {
 		return err
 	}
 	return os.Chmod(*out, 0o755) // WriteFile keeps the mode of an existing file
-}
-
-func parse(reg *registry.Registry, path string, data []byte) (*dag.Graph, error) {
-	if isJSON(path) {
-		g, err := dag.Parse(data, reg)
-		if err != nil {
-			return nil, fmt.Errorf("%s:\n%w", path, err)
-		}
-		return g, nil
-	}
-	g, err := dsl.Compile(path, string(data), reg)
-	if err != nil {
-		return nil, fmt.Errorf("compile failed\n%w", err)
-	}
-	return g, nil
 }
