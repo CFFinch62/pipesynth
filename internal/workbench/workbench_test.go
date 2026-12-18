@@ -122,6 +122,26 @@ func TestCompile(t *testing.T) {
 	}
 }
 
+// A probe does not write the files that split and emit($n) would.
+func TestProbeWritesNothing(t *testing.T) {
+	dir := chdir(t)
+	s := newServer(t, "")
+	src := "stdin() | split(\"by-\", suffix=\".txt\") | emit($1 or \"names.txt\")\n"
+	var c compiled
+	call(t, s, "compile", request{Source: src}, &c)
+	if !c.OK || c.OutputArg != "$1 or names.txt" || c.Args != 1 {
+		t.Fatalf("%+v", c)
+	}
+	var p probed
+	call(t, s, "probe", request{Source: src, Node: c.Root, Sample: "b\na\nb", Args: []string{""}}, &p)
+	if p.Error != "" || p.Count != 2 || !strings.HasSuffix(p.Records[0].Text, "-b.txt") || !reflect.DeepEqual(p.Taps, []string{"by-*.txt"}) {
+		t.Errorf("%+v", p)
+	}
+	if left, _ := os.ReadDir(dir); len(left) > 0 {
+		t.Errorf("the probe wrote %v", left)
+	}
+}
+
 func TestProbe(t *testing.T) {
 	dir := chdir(t)
 	s := newServer(t, "")

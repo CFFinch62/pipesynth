@@ -306,6 +306,85 @@
       ]
     },
     {
+      "id": "coreutils.tail.last",
+      "binary": "tail",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "TakeLast",
+      "dsl_name": "last",
+      "description": "Keep the last count lines.",
+      "params": [
+        {"name": "count", "type": "int", "required": true, "min": 0}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "newline"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-n",
+        "{{count}}"
+      ]
+    },
+    {
+      "id": "coreutils.head.bytes",
+      "binary": "head",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "TakeFirstBytes",
+      "dsl_name": "take_bytes",
+      "description": "Keep the first count bytes, which may end in the middle of a line.",
+      "params": [
+        {"name": "count", "type": "int", "required": true, "min": 0}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "from_input",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(1)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "closes_early": true,
+      "argv": [
+        "-c",
+        "{{count}}"
+      ]
+    },
+    {
+      "id": "coreutils.tail.bytes",
+      "binary": "tail",
+      "package": "coreutils",
+      "category": "filter",
+      "algebraic_op": "TakeLastBytes",
+      "dsl_name": "last_bytes",
+      "description": "Keep the last count bytes, which may start in the middle of a line.",
+      "params": [
+        {"name": "count", "type": "int", "required": true, "min": 0}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "from_input",
+        "output_order": "preserve",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-c",
+        "{{count}}"
+      ]
+    },
+    {
       "id": "gawk.filter.repeated_by_key",
       "binary": "awk",
       "package": "gawk",
@@ -609,6 +688,92 @@
       ]
     },
     {
+      "id": "coreutils.join.left",
+      "binary": "join",
+      "package": "coreutils",
+      "category": "join",
+      "algebraic_op": "LeftJoin",
+      "dsl_name": "left_join",
+      "description": "Join two tab-separated streams on a column, keeping every left row. A left row with no match gets fill in place of the right columns.",
+      "params": [
+        {"name": "left_col", "type": "column", "default": 1},
+        {"name": "right_col", "type": "column", "default": 1},
+        {"name": "fill", "type": "string", "default": ""}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "left", "mode": "stream_arg", "delimiter": "tab", "requires_order": "param:left_col"},
+          {"name": "right", "mode": "stream_arg", "delimiter": "tab", "requires_order": "param:right_col"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "first_column",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "--check-order",
+        "-t",
+        "\t",
+        "-1",
+        "{{left_col}}",
+        "-2",
+        "{{right_col}}",
+        "-a",
+        "1",
+        "-e",
+        "{{fill}}",
+        "-o",
+        "auto",
+        "{{in:left}}",
+        "{{in:right}}"
+      ]
+    },
+    {
+      "id": "coreutils.join.full",
+      "binary": "join",
+      "package": "coreutils",
+      "category": "join",
+      "algebraic_op": "FullJoin",
+      "dsl_name": "full_join",
+      "description": "Join two tab-separated streams on a column, keeping every row of both. A row with no match gets fill in place of the other side's columns.",
+      "params": [
+        {"name": "left_col", "type": "column", "default": 1},
+        {"name": "right_col", "type": "column", "default": 1},
+        {"name": "fill", "type": "string", "default": ""}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "left", "mode": "stream_arg", "delimiter": "tab", "requires_order": "param:left_col"},
+          {"name": "right", "mode": "stream_arg", "delimiter": "tab", "requires_order": "param:right_col"}
+        ],
+        "output_delimiter": "tab",
+        "output_order": "first_column",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 2},
+      "ok_exit_codes": [0],
+      "argv": [
+        "--check-order",
+        "-t",
+        "\t",
+        "-1",
+        "{{left_col}}",
+        "-2",
+        "{{right_col}}",
+        "-a",
+        "1",
+        "-a",
+        "2",
+        "-e",
+        "{{fill}}",
+        "-o",
+        "auto",
+        "{{in:left}}",
+        "{{in:right}}"
+      ]
+    },
+    {
       "id": "coreutils.paste.zip",
       "binary": "paste",
       "package": "coreutils",
@@ -712,6 +877,33 @@
       "argv": [
         "-E",
         "s/{{pattern|sed}}/{{replacement|sed}}/g"
+      ]
+    },
+    {
+      "id": "jq.query",
+      "binary": "jq",
+      "package": "jq",
+      "category": "project",
+      "algebraic_op": "QueryJSON",
+      "dsl_name": "json",
+      "description": "Read JSON values and write what a jq filter gives for each, one result per line; a string is written without its quotes. Needs jq.",
+      "params": [
+        {"name": "filter", "type": "string", "required": true}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "raw_bytes"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 4},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-c",
+        "-r",
+        " {{filter}}"
       ]
     },
     {
@@ -873,6 +1065,37 @@
         "-p",
         "--",
         "{{tap_path}}"
+      ]
+    },
+    {
+      "id": "gawk.split.by_key",
+      "binary": "awk",
+      "package": "gawk",
+      "category": "system",
+      "algebraic_op": "SplitByKey",
+      "dsl_name": "split",
+      "description": "Write each row to a file named after its key column, prefix + key + suffix, and output the names of the files written, in the order the keys first appear. In the key, a character other than a letter, a digit, _ or - becomes _. The folder must exist.",
+      "params": [
+        {"name": "prefix", "type": "path", "required": true},
+        {"name": "key_col", "type": "column", "default": 1},
+        {"name": "suffix", "type": "string", "default": ""}
+      ],
+      "io_contract": {
+        "inputs": [
+          {"name": "stream", "mode": "stdin", "delimiter": "tab"}
+        ],
+        "output_delimiter": "newline",
+        "output_order": "none",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(K)", "spawn_cost_weight": 3},
+      "ok_exit_codes": [0],
+      "argv": [
+        "-F",
+        "\t",
+        "BEGIN { P = ARGV[1]; S = ARGV[2]; ARGV[1] = ARGV[2] = \"\" } { k = ${{key_col}} \"\"; gsub(/[^A-Za-z0-9_-]/, \"_\", k); if (k == \"\") k = \"_\"; f = P k S; if (f != cur) { if (cur != \"\") close(cur); cur = f } if (f in seen) print >> f; else { print > f; seen[f] = 1; names[++n] = f } } END { if (cur != \"\") close(cur); for (i = 1; i <= n; i++) print names[i] }",
+        "{{prefix}}",
+        "{{suffix}}"
       ]
     },
     {

@@ -583,7 +583,7 @@ function renderPipe({ loading = false } = {}) {
     el("span", { class: "push" }, insert, branch ? " " : null, branch));
   const parts = [stats];
   if (p.taps.length) {
-    parts.push(el("p", { class: "note" }, `tee would save ${p.taps.join(", ")}. The probe saved to a temporary file instead, so nothing was written.`));
+    parts.push(el("p", { class: "note" }, `The script would save ${p.taps.join(", ")}. The probe saved to a temporary folder instead, so nothing was written.`));
   }
   if (p.error) parts.push(el("pre", { class: "failure" }, p.error));
   if (p.records.length) {

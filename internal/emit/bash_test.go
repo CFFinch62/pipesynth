@@ -190,6 +190,14 @@ func TestEveryOperator(t *testing.T) {
 		{"FilterBySet", in + `{"id":"s","op":"SourceFile","params":{"path":"-f 1"}},{"id":"r","op":"FilterBySet","inputs":["in","s"],"params":{"invert":true}}`, "a\nab\nb\n", "ab\n"},
 		{"TakeFirst", in + `{"id":"r","op":"TakeFirst","inputs":["in"],"params":{"count":1}}`, "a\nb\n", "a\n"},
 		{"SkipFirst", in + `{"id":"r","op":"SkipFirst","inputs":["in"]}`, "h\na\nb\n", "a\nb\n"},
+		{"TakeLast", in + `{"id":"r","op":"TakeLast","inputs":["in"],"params":{"count":2}}`, "a\nb\nc\n", "b\nc\n"},
+		{"TakeLast", in + `{"id":"r","op":"TakeLast","inputs":["in"],"params":{"count":0}}`, "a\n", ""},
+		{"TakeFirstBytes", in + `{"id":"r","op":"TakeFirstBytes","inputs":["in"],"params":{"count":3}}`, "ab\ncd\n", "ab\n"},
+		{"TakeFirstBytes", in + `{"id":"t","op":"TakeFirstBytes","inputs":["in"],"params":{"count":4}},{"id":"r","op":"CountRecords","inputs":["t"]}`, "ab\ncd\n", "2\n"},
+		{"TakeLastBytes", in + `{"id":"r","op":"TakeLastBytes","inputs":["in"],"params":{"count":2}}`, "ab\ncd\n", "d\n"},
+		{"LeftJoin", `{"id":"in","op":"SourceStdin","params":{"sorted":true,"sorted_col":1}},{"id":"f","op":"SourceFile","params":{"path":"j","sorted":true,"sorted_col":2}},{"id":"r","op":"LeftJoin","inputs":["in","f"],"params":{"right_col":2,"fill":"-"}}`, "a b\tx\nc\ty\n", "a b\tx\t1\nc\ty\t-\n"},
+		{"LeftJoin", `{"id":"in","op":"SourceStdin","params":{"sorted":true,"sorted_col":1}},{"id":"f","op":"SourceFile","params":{"path":"j","sorted":true,"sorted_col":2}},{"id":"r","op":"LeftJoin","inputs":["in","f"],"params":{"right_col":2}}`, "a b\tx\nc\ty\n", "a b\tx\t1\nc\ty\t\n"},
+		{"FullJoin", `{"id":"in","op":"SourceStdin","params":{"sorted":true,"sorted_col":1}},{"id":"f","op":"SourceFile","params":{"path":"j","sorted":true,"sorted_col":2}},{"id":"r","op":"FullJoin","inputs":["in","f"],"params":{"right_col":2,"fill":"it's $(x)"}}`, "a b\tx\nc\ty\n", "a b\tx\t1\nb\tit's $(x)\t2\nc\ty\tit's $(x)\n"},
 		{"RepeatedByKey", in + `{"id":"s","op":"Sort","inputs":["in"],"params":{"col":1}},{"id":"r","op":"RepeatedByKey","inputs":["s"]}`, "1\tb\n1.0\tx\n1\ta\n", "1\tb\n"},
 		{"FilterAndProject", in + `{"id":"r","op":"FilterAndProject","inputs":["in"],"params":{"predicate":"$2 > 1 || $1 == \"x\"","fields":"3,1","delimiter":" "}}`, "a 2 c\nx 0 z\ny 0 q\n", "c\ta\nz\tx\n"},
 		{"FilterAndProject", in + `{"id":"r","op":"FilterAndProject","inputs":["in"],"params":{"delimiter":"\\"}}`, "a\\b\n", "a\tb\n"},
@@ -219,7 +227,8 @@ func TestEveryOperator(t *testing.T) {
 		{"ParallelMap", `{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"p","op":"ParallelMap","inputs":["in"],"params":{"command":["printf","<%s>\\n"],"workers":2}},{"id":"r","op":"Sort","inputs":["p"]}`, "b c\x00a\x00", "<a>\n<b c>\n"},
 		{"HashFiles", `{"id":"w","op":"WalkDirectory","params":{"root":".","glob":"s"}},{"id":"r","op":"HashFiles","inputs":["w"],"params":{"workers":1}}`, "", fmt.Sprintf("%x  ./s\n", sha256.Sum256([]byte("b\nd\n")))},
 	}
-	tested := map[string]bool{"SourceArg": true} // TestArguments runs it
+	// TestArguments, TestQueryJSON and TestSplitByKey run these.
+	tested := map[string]bool{"SourceArg": true, "QueryJSON": true, "SplitByKey": true}
 	for _, c := range cases {
 		tested[c.op] = true
 		t.Run(c.op, func(t *testing.T) {

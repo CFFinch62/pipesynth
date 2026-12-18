@@ -296,7 +296,7 @@ type probed struct {
 	Elapsed   float64  `json:"elapsed_ms"`
 	ExitCode  int      `json:"exit_code"`
 	Error     string   `json:"error"`
-	Taps      []string `json:"taps"` // tee files the probe redirected
+	Taps      []string `json:"taps"` // files of tee and split, which the probe redirected
 }
 
 // probe runs the program as written, without optimization, up to a node, and
@@ -374,6 +374,10 @@ func (s *Server) probe(req *request) (any, error) {
 		if fn := &f.Nodes[i]; fn.Op == "TapStream" {
 			taps = append(taps, fmt.Sprint(fn.Params["tap_path"]))
 			fn.Params["tap_path"] = filepath.Join(tmp, fn.ID)
+		} else if fn.Op == "SplitByKey" {
+			suffix, _ := fn.Params["suffix"].(string)
+			taps = append(taps, fmt.Sprint(fn.Params["prefix"])+"*"+suffix)
+			fn.Params["prefix"] = filepath.Join(tmp, fn.ID+"-")
 		}
 	}
 	sort.Strings(taps)

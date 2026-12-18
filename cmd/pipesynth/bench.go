@@ -48,7 +48,7 @@ func bench(reg *registry.Registry, args []string) error {
 	}
 	for _, n := range g.Nodes {
 		op := n.Manifest.Op
-		if !*force && (op == "TapStream" || op == "ParallelMap" || op == "SourceExec" || n.Manifest.Package == "custom") {
+		if !*force && (op == "TapStream" || op == "SplitByKey" || op == "ParallelMap" || op == "SourceExec" || n.Manifest.Package == "custom") {
 			return fmt.Errorf("%s may have side effects, and bench runs the program %d times; add -force if that is safe", n.Manifest.DSLName, 2**runs)
 		}
 		if op == "SourceStdin" && *stdin == "" {

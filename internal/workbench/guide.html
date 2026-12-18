@@ -432,7 +432,7 @@ fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacen
   <li>if a stage failed, its error message.</li>
 </ul>
 <p><strong>Count every pipe</strong> does this for every pipe and labels each with its record count, which is a quick way to see where data disappears.</p>
-<p>Looking at a pipe never changes anything on disk: copies that <code>tee</code> would save go to a temporary folder, and <code>emit</code> is not run. It runs the program as written, before optimization. A run that takes longer than the time limit is stopped, and the counts then cover what came through before that.</p>
+<p>Looking at a pipe never changes anything on disk: files that <code>tee</code> and <code>split</code> would save go to a temporary folder, and <code>emit</code> is not run. It runs the program as written, before optimization. A run that takes longer than the time limit is stopped, and the counts then cover what came through before that.</p>
 <div class="note"><p>Looking at a pipe does run the program, including any <code>exec</code> commands and custom tools in it, and reads the files it names. Only open programs you trust.</p></div>
 
 <h3 id="wb-graph">Changing the program from the graph</h3>
