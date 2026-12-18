@@ -27,6 +27,7 @@ type token struct {
 	text       string // decoded value
 	ignoreCase bool   // regex had the i flag
 	pos        Pos
+	end        Pos // just after the token
 }
 
 func (t token) describe() string {
@@ -53,11 +54,12 @@ func lex(src string) []token {
 	for n, line := range strings.Split(src, "\n") {
 		l := lineLexer{line: line, num: n + 1}
 		for l.next() {
+			l.tok.end = Pos{n + 1, utf8.RuneCountInString(line[:l.i]) + 1}
 			toks = append(toks, l.tok)
 		}
 		end := Pos{n + 1, utf8.RuneCountInString(line) + 1}
 		comment := strings.TrimSpace(strings.TrimLeft(line[l.i:], "#"))
-		toks = append(toks, token{kind: tokNewline, text: comment, pos: end})
+		toks = append(toks, token{kind: tokNewline, text: comment, pos: end, end: end})
 	}
 	// Splitting yields one more line than there are newlines.
 	toks[len(toks)-1].kind = tokEOF

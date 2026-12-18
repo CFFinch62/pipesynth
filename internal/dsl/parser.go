@@ -22,11 +22,14 @@ type pipeline struct {
 	stream string // name being defined, or "" for an output pipeline
 	stages []stage
 	sink   *sink
+	emit   Pos // of the word emit, if there is a sink
 }
 
 // stage is a call, or a reference to a stream if call is false.
 type stage struct {
 	pos  Pos
+	end  Pos // just after the name, or after the ")" of a call
+	open Pos // of the "(" of a call
 	name string
 	call bool
 	args []arg
@@ -210,7 +213,7 @@ func (p *parser) pipeline(pl *pipeline) {
 			if pl.stream != "" {
 				p.fail(name.pos, "emit cannot be used inside a stream definition; pipe %s into emit in its own statement", pl.stream)
 			}
-			pl.sink = p.emit(name.pos)
+			pl.sink, pl.emit = p.emit(name.pos), name.pos
 			if p.pipe() {
 				p.fail(p.peek().pos, "nothing can follow emit")
 			}
@@ -219,9 +222,11 @@ func (p *parser) pipeline(pl *pipeline) {
 		if reserved[name.text] {
 			p.fail(name.pos, "%q is reserved and cannot be used here", name.text)
 		}
-		st := stage{pos: name.pos, name: name.text}
+		st := stage{pos: name.pos, end: name.end, name: name.text}
 		if p.isPunct("(") {
+			st.open = p.peek().pos
 			st.call, st.args = true, p.args()
+			st.end = p.toks[p.i-1].end
 		} else if len(pl.stages) > 0 {
 			p.unexpected(`"(" after function name ` + name.text)
 		}
