@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PipeSynth workbench</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="title">
+    <span class="brand">PipeSynth</span>
+    <span class="file" id="file-name">untitled</span>
+    <span class="dirty" id="dirty" hidden title="Unsaved changes">●</span>
+  </div>
+  <div class="status" id="status" role="status"></div>
+  <div class="actions">
+    <button id="save" title="Save the program (Ctrl+S)">Save</button>
+    <button id="export" class="primary" title="Write the optimized script">Export script</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="pane left">
+    <div class="pane-head">
+      <h2>Program</h2>
+      <span class="hint">Type a function name for suggestions; Tab accepts.</span>
+    </div>
+    <div class="editor" id="editor">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <div class="code">
+        <pre class="highlight" id="highlight" aria-hidden="true"></pre>
+        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program source"></textarea>
+      </div>
+      <ul class="complete" id="complete" role="listbox" hidden></ul>
+    </div>
+    <ul class="problems" id="problems" aria-label="Problems"></ul>
+
+    <div class="pane-head sample-head">
+      <h2>Sample input</h2>
+      <span class="hint" id="sample-size"></span>
+      <label class="file-button">Load file…<input type="file" id="sample-file"></label>
+    </div>
+    <textarea id="sample" class="sample" spellcheck="false" placeholder="Text that stdin() reads. Files named in the program are read from the directory the workbench started in." aria-label="Sample input"></textarea>
+  </section>
+
+  <section class="pane right">
+    <div class="pane-head">
+      <h2>Graph</h2>
+      <span class="hint">Click a pipe to see what flows through it.</span>
+      <button id="probe-all" class="small">Count every pipe</button>
+    </div>
+    <div class="graph" id="graph"><svg id="svg" role="img" aria-label="Pipeline graph"></svg></div>
+
+    <div class="pane-head">
+      <h2>Inspector</h2>
+      <span class="hint" id="inspect-title">No pipe selected</span>
+    </div>
+    <div class="inspector" id="inspector">
+      <p class="empty">Select a pipe in the graph. The workbench runs the program up to that point on the sample input and shows the first 25 records.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="ask">
+  <form method="dialog">
+    <label id="ask-label" for="ask-input"></label>
+    <input id="ask-input" autocomplete="off" spellcheck="false">
+    <p class="ask-error" id="ask-error"></p>
+    <div class="dialog-actions">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="ok" class="primary" id="ask-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

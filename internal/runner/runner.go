@@ -131,6 +131,13 @@ func (p *Pipeline) BufferContext(ctx context.Context, in []byte, max int64) ([]b
 	return out.buf.Bytes(), r
 }
 
+// Stream runs the pipeline with input from in and output to out, and stops it,
+// every stage of it, when ctx is done. A nil in means no input. If out returns
+// an error, the pipeline's last stage stops on SIGPIPE.
+func (p *Pipeline) Stream(ctx context.Context, in io.Reader, out io.Writer) Result {
+	return p.run(ctx, in, out)
+}
+
 // capped collects output up to a limit. Its Write error makes os/exec close
 // the pipe, so the pipeline's last stage stops on SIGPIPE. Like limited, it
 // must not embed the buffer.
