@@ -3,6 +3,7 @@ package runner
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -73,12 +74,17 @@ func Open(path string) (*Pipeline, error) {
 	if g, _, err = opt.Optimize(g, reg); err != nil {
 		return nil, err
 	}
+	return New(emit.Bash(g).Text)
+}
+
+// New prepares a pipeline from the text of a compiled script.
+func New(script string) (*Pipeline, error) {
 	f, err := os.CreateTemp("", "pipesynth-*.sh")
 	if err != nil {
 		return nil, err
 	}
 	p := &Pipeline{script: f.Name(), temp: true}
-	_, err = f.WriteString(emit.Bash(g).Text)
+	_, err = f.WriteString(script)
 	err = errors.Join(err, f.Chmod(0o700), f.Close()) // CreateTemp makes it 0600
 	if err != nil {
 		p.Close()
@@ -103,8 +109,14 @@ func (p *Pipeline) Buffer(in []byte) ([]byte, Result) {
 // BufferMax is Buffer with a limit on the output: a pipeline that writes more
 // than max bytes is stopped and fails. A negative max means no limit.
 func (p *Pipeline) BufferMax(in []byte, max int64) ([]byte, Result) {
+	return p.BufferContext(context.Background(), in, max)
+}
+
+// BufferContext is BufferMax that also stops the pipeline, every stage of it,
+// when ctx is done.
+func (p *Pipeline) BufferContext(ctx context.Context, in []byte, max int64) ([]byte, Result) {
 	out := capped{max: max}
-	r := p.run(bytes.NewReader(in), &out)
+	r := p.run(ctx, bytes.NewReader(in), &out)
 	r.BytesIn = int64(len(in))
 	if out.over {
 		r.Err = fmt.Errorf("pipeline output is larger than %d bytes", max)
@@ -161,7 +173,7 @@ func (p *Pipeline) Files(input, output string) Result {
 		in, size = f, st.Size()
 	}
 	if output == "" {
-		r := p.run(in, nil)
+		r := p.run(context.Background(), in, nil)
 		r.BytesIn = size
 		return r
 	}
@@ -171,7 +183,7 @@ func (p *Pipeline) Files(input, output string) Result {
 		return fail(err)
 	}
 	defer target.discard()
-	r := p.run(in, target.file)
+	r := p.run(context.Background(), in, target.file)
 	r.BytesIn = size
 	if r.Err != nil {
 		return r
@@ -247,14 +259,26 @@ func (t *target) discard() {
 	}
 }
 
-func (p *Pipeline) run(in io.Reader, out io.Writer) Result {
-	cmd := exec.Command(p.script)
+func (p *Pipeline) run(ctx context.Context, in io.Reader, out io.Writer) Result {
+	cmd := exec.CommandContext(ctx, p.script)
+	if ctx.Done() != nil {
+		// A group of its own lets every stage be stopped. Pipelines that
+		// cannot be stopped stay in the caller's group, so that Ctrl-C at a
+		// terminal still reaches them.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = time.Second // in case a stage left the group holding a pipe
+	}
 	var stderr limited
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &stderr
 	start := time.Now()
 	err := cmd.Run()
 	r := Result{Elapsed: time.Since(start)}
 	if err == nil {
+		return r
+	}
+	if ctx.Err() != nil {
+		r.ExitCode, r.Err = 128+int(syscall.SIGKILL), fmt.Errorf("pipeline stopped: %w", ctx.Err())
 		return r
 	}
 	var exit *exec.ExitError

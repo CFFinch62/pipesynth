@@ -81,6 +81,38 @@ func TestFileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestUpto(t *testing.T) {
+	reg, err := registry.Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dir = `{"id":"d","op":"WalkDirectory","params":{"root":"."}}`
+	g, err := Parse([]byte(`{"name":"t","root":"r","output":"out.txt","nodes":[`+dir+`,`+a+`,
+		{"id":"h","op":"HashFiles","inputs":["d"]},
+		{"id":"s","op":"Sort","inputs":["a"]},
+		{"id":"r","op":"ZipStreams","inputs":["h","s"]}]}`), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"r": "d h a s r", "h": "d h", "s": "a s", "d": "d"} {
+		cut, err := g.Upto(id, reg)
+		if err != nil {
+			t.Errorf("%s: %v", id, err)
+			continue
+		}
+		var got []string
+		for _, n := range cut.Nodes {
+			got = append(got, n.ID)
+		}
+		if s := strings.Join(got, " "); s != want || cut.Root.ID != id || cut.Output != "" {
+			t.Errorf("%s: got %s, root %s, output %q; want %s", id, s, cut.Root.ID, cut.Output, want)
+		}
+	}
+	if _, err := g.Upto("nope", reg); err == nil {
+		t.Error("unknown id accepted")
+	}
+}
+
 func TestFramingIsConverted(t *testing.T) {
 	const dir = `{"id":"d","op":"WalkDirectory","params":{"root":"."}}`
 	for _, c := range []struct{ nodes, want string }{

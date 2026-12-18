@@ -266,3 +266,25 @@ func FuzzCompile(f *testing.F) {
 		}
 	})
 }
+
+func TestPositions(t *testing.T) {
+	src := "stream names = dir(\".\")\n  | sort()\n\nnames\n  | sha256()\n  | take(3)\n"
+	g, pos, err := CompileWithPositions("t.ps", src, core(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, n := range g.Nodes {
+		if p, ok := pos[n.ID]; ok {
+			got[n.Manifest.DSLName] = p.String()
+		} else {
+			got[n.Manifest.DSLName] = "none"
+		}
+	}
+	// The conversions the compiler adds, from dir to sort and from sort to
+	// sha256, have no position.
+	want := map[string]string{"dir": "1:16", "sort": "2:5", "sha256": "5:5", "take": "6:5", "to_lines": "none", "to_nul": "none"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+}

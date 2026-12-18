@@ -248,6 +248,41 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 	return g, errors.Join(errs...)
 }
 
+// Upto returns the part of the graph that node id depends on, with that node as
+// the root and the output on stdout. Running it shows what flows out of the node.
+func (g *Graph) Upto(id string, reg *registry.Registry) (*Graph, error) {
+	var root *Node
+	for _, n := range g.Nodes {
+		if n.ID == id {
+			root = n
+		}
+	}
+	if root == nil {
+		return nil, fmt.Errorf("no node has id %q", id)
+	}
+	keep := map[string]bool{}
+	var mark func(n *Node)
+	mark = func(n *Node) {
+		if !keep[n.ID] {
+			keep[n.ID] = true
+			for _, in := range n.Inputs {
+				mark(in)
+			}
+		}
+	}
+	mark(root)
+	f := g.File()
+	f.Root, f.Output = id, ""
+	nodes := f.Nodes[:0]
+	for _, fn := range f.Nodes {
+		if keep[fn.ID] {
+			nodes = append(nodes, fn)
+		}
+	}
+	f.Nodes = nodes
+	return Build(f, reg)
+}
+
 // File returns the graph in the form that Build accepts. Building it again gives
 // an equal graph.
 func (g *Graph) File() File {

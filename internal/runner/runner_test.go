@@ -1,11 +1,14 @@
 package runner
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, path, data string, mode os.FileMode) string {
@@ -151,5 +154,43 @@ func TestFiles(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(at("*.tmp")); len(left) > 0 || read("x") == "" {
 		t.Errorf("left %v behind", left)
+	}
+}
+
+func TestNew(t *testing.T) {
+	p, err := New("#!/bin/bash\ntr a-z A-Z\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, r := p.Buffer([]byte("hi\n")); r.Err != nil || string(out) != "HI\n" {
+		t.Errorf("%q %+v", out, r)
+	}
+	if err := p.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestStop(t *testing.T) {
+	// The marker finds any stage left running after the stop.
+	const marker = "31.4159"
+	p, err := New("#!/bin/bash\nsleep " + marker + " | cat\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	out, r := p.BufferContext(ctx, nil, -1)
+	if out != nil || r.Err == nil || !strings.Contains(r.Err.Error(), "pipeline stopped") || r.ExitCode != 137 {
+		t.Errorf("%q %+v", out, r)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("took %v to stop", took)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if left, _ := exec.Command("pgrep", "-f", "sleep "+marker).Output(); len(left) > 0 {
+		exec.Command("pkill", "-f", "sleep "+marker).Run()
+		t.Errorf("stage still running after the stop: pid %s", left)
 	}
 }

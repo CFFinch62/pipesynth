@@ -48,16 +48,30 @@ func (l *errorList) err() error {
 // Compile parses and validates a program. file is used in messages and to name
 // the pipeline. Every error in the result is an *Error.
 func Compile(file, src string, reg *registry.Registry) (*dag.Graph, error) {
+	g, _, err := CompileWithPositions(file, src, reg)
+	return g, err
+}
+
+// CompileWithPositions is Compile that also gives the position of the call
+// that made each node. Nodes the compiler inserted, such as framing
+// conversions, have no position.
+func CompileWithPositions(file, src string, reg *registry.Registry) (*dag.Graph, map[string]Pos, error) {
 	errs := &errorList{file: file}
 	prog := parse(src, errs)
 	if len(errs.errs) > 0 { // later checks would only repeat what is wrong
-		return nil, errs.err()
+		return nil, nil, errs.err()
 	}
-	g, _ := lower(prog, errs, reg)
+	g, l := lower(prog, errs, reg)
 	if g == nil {
-		return nil, errs.err()
+		return nil, nil, errs.err()
 	}
-	return g, nil
+	pos := map[string]Pos{}
+	for _, n := range g.Nodes {
+		if p, ok := l.pos[n.ID]; ok && p != (Pos{}) {
+			pos[n.ID] = p
+		}
+	}
+	return g, pos, nil
 }
 
 // lower translates and validates a program, returning a nil graph on errors.
