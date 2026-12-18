@@ -72,6 +72,7 @@ func New(opt Options) (*Server, error) {
 	}
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(assets))))
 	s.mux.HandleFunc("/", s.page)
+	s.mux.HandleFunc("/guide", s.guide) // no token: it is documentation, and shows nothing of the user's
 	s.mux.HandleFunc("/api/state", s.api(s.state))
 	s.mux.HandleFunc("/api/compile", s.api(s.compile))
 	s.mux.HandleFunc("/api/probe", s.api(s.probe))

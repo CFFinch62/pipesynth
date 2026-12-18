@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PipeSynth user guide</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #ffffff; --panel: #f6f7f9; --line: #dfe3e8; --text: #1d2430; --muted: #667085;
+  --accent: #2f6fde; --accent-soft: #e6eefc; --warn-soft: #fff6e0; --warn-line: #d9922e;
+  --code-bg: #f3f5f8; --kw: #b0306a; --fn: #2f6fde; --str: #a0522d; --com: #8a93a3;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1b1f26; --line: #2c323c; --text: #e4e7ec; --muted: #98a2b3;
+    --accent: #6b9cf2; --accent-soft: #223252; --warn-soft: #3a3120; --warn-line: #c98a2e;
+    --code-bg: #1f242c; --kw: #f07aa8; --fn: #7aa7f5; --str: #e0a46e; --com: #6f7889;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 16px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15.5px/1.6 var(--sans); }
+a { color: var(--accent); }
+.layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
+nav {
+  position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+  padding: 28px 18px 28px 24px; border-right: 1px solid var(--line); font-size: 14px;
+}
+nav .brand { font-weight: 700; font-size: 16px; margin-bottom: 2px; }
+nav .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+nav ol { list-style: none; margin: 0; padding: 0; }
+nav li { margin: 2px 0; }
+nav li ol { padding-left: 12px; margin: 2px 0 8px; }
+nav li ol a { color: var(--muted); }
+nav a { color: var(--text); text-decoration: none; display: block; padding: 1px 0; }
+nav a:hover { color: var(--accent); }
+main { padding: 32px 48px 120px; max-width: 900px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -.01em; }
+.lede { color: var(--muted); font-size: 17px; margin: 0 0 28px; }
+h2 { font-size: 23px; margin: 56px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 17.5px; margin: 32px 0 8px; }
+h4 { font-size: 15.5px; margin: 22px 0 6px; }
+p, ul, ol, table { margin: 0 0 14px; }
+li { margin: 3px 0; }
+code { font: 0.9em var(--mono); background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { font: 13.5px/1.55 var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 0 0 16px; }
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: var(--com); font-style: italic; }
+pre .k { color: var(--kw); }
+pre .out { color: var(--muted); }
+kbd { font: 12.5px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; background: var(--panel); }
+td code { white-space: nowrap; }
+.note, .tip { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 0 0 16px; }
+.note { border-left-color: var(--warn-line); background: var(--warn-soft); }
+.note p:last-child, .tip p:last-child { margin-bottom: 0; }
+.steps { counter-reset: step; list-style: none; padding-left: 0; }
+.steps > li { counter-increment: step; position: relative; padding-left: 34px; margin: 10px 0; }
+.steps > li::before {
+  content: counter(step); position: absolute; left: 0; top: 1px; width: 23px; height: 23px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; text-align: center; line-height: 23px;
+}
+.fn { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px 4px; margin: 0 0 14px; }
+.fn h4 { margin: 0 0 4px; font: 600 15px var(--mono); }
+.fn h4 .op { font: 400 12.5px var(--mono); color: var(--muted); margin-left: 8px; }
+.fn h4 .custom { font: 600 11.5px var(--sans); color: var(--warn-line); margin-left: 8px; }
+.fn .sig { font: 13px var(--mono); color: var(--muted); margin: 0 0 6px; overflow-wrap: anywhere; }
+.fn dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0 0 10px; font-size: 14px; }
+.fn dt { color: var(--muted); }
+.fn dd { margin: 0; }
+.fn table { font-size: 13.5px; margin-bottom: 10px; }
+.fn td:first-child { white-space: nowrap; }
+.req { color: var(--kw); font-size: 12.5px; }
+.toc-fns { columns: 3; column-gap: 24px; font: 13.5px var(--mono); list-style: none; padding: 0; }
+.toc-fns li { margin: 1px 0; }
+.legend span { display: inline-block; padding: 1px 8px; border-radius: 5px; border: 1.5px solid var(--line); margin-right: 6px; font-size: 13px; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 24px 20px 80px; }
+  .toc-fns { columns: 2; }
+}
+@media print {
+  nav { display: none; }
+  .layout { display: block; }
+  main { max-width: none; padding: 0; }
+  h2 { break-before: page; border-top: 0; }
+  pre, .fn { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="Contents">
+  <div class="brand">PipeSynth</div>
+  <div class="sub">User guide</div>
+  <ol>
+    <li><a href="#overview">What PipeSynth does</a></li>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#language">Writing programs</a>
+      <ol>
+        <li><a href="#pipelines">Pipelines and stages</a></li>
+        <li><a href="#values">Arguments and values</a></li>
+        <li><a href="#streams">Streams</a></li>
+        <li><a href="#output">Output</a></li>
+        <li><a href="#records">Records and columns</a></li>
+        <li><a href="#order">Sorted input</a></li>
+        <li><a href="#options">Options</a></li>
+        <li><a href="#errors">Reading error messages</a></li>
+      </ol>
+    </li>
+    <li><a href="#workbench">The workbench</a>
+      <ol>
+        <li><a href="#wb-start">Starting it</a></li>
+        <li><a href="#wb-layout">The screen</a></li>
+        <li><a href="#wb-editor">Editing the program</a></li>
+        <li><a href="#wb-pipes">Looking at the data</a></li>
+        <li><a href="#wb-graph">Changing the program from the graph</a></li>
+        <li><a href="#wb-streams">Working with streams</a></li>
+        <li><a href="#wb-gaps">The Gap Builder</a></li>
+        <li><a href="#wb-save">Saving and exporting</a></li>
+        <li><a href="#wb-keys">Keyboard</a></li>
+      </ol>
+    </li>
+    <li><a href="#cli">The command line</a>
+      <ol>
+        <li><a href="#build">Building scripts</a></li>
+        <li><a href="#running">Running scripts</a></li>
+        <li><a href="#optimizer">The optimizer</a></li>
+      </ol>
+    </li>
+    <li><a href="#tools">Custom tools</a></li>
+    <li><a href="#bundles">Bundles</a></li>
+    <li><a href="#hosts">Calling from other programs</a></li>
+    <li><a href="#json">JSON graphs</a></li>
+    <li><a href="#reference">Function reference</a></li>
+    <li><a href="#commands">Command reference</a></li>
+    <li><a href="#trouble">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<main>
+<h1>PipeSynth user guide</h1>
+<p class="lede">Write short programs that process text, files and logs, and turn them into fast, standalone bash scripts built from standard Unix tools.</p>
+
+<!-- ============================================================ -->
+<h2 id="overview">What PipeSynth does</h2>
+
+<p>Unix tools such as <code>sort</code>, <code>grep</code>, <code>join</code> and <code>awk</code> are fast and dependable, but combining them by hand is error-prone: quoting, sort orders, exit codes and temporary files all have traps. PipeSynth lets you describe the data flow in a small language and does the combining for you.</p>
+
+<pre><code><span class="c"># The three most common lines.</span>
+stdin()
+  | sort()
+  | count_adjacent()
+  | sort(col=2, numeric=true, desc=true)
+  | take(3)</code></pre>
+
+<p>From a program like this, PipeSynth:</p>
+<ol>
+  <li><strong>Checks it.</strong> Unknown functions, misspelt parameters, wrong types, unused streams and input that is not sorted the way a tool needs are reported before anything runs.</li>
+  <li><strong>Optimizes it.</strong> It moves filters ahead of sorts, drops sorts that change nothing and gives the rest more memory. The output stays byte-for-byte the same.</li>
+  <li><strong>Writes a bash script</strong> with no dependencies beyond bash and the GNU tools. The script fails with a non-zero exit status if any stage fails, which plain shell pipelines do not.</li>
+</ol>
+
+<p>You can work in two ways, and switch between them freely, because both use the same program files:</p>
+<ul>
+  <li><strong>The workbench</strong>, a page in your browser that shows the program beside its graph, lets you click any pipe to see the data flowing through it, edit stages from the graph, and build tools that are missing. Start here if you are new.</li>
+  <li><strong>The command line</strong>, for building scripts, comparing their speed and packing them to run elsewhere.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="start">Getting started</h2>
+
+<h3>What you need</h3>
+<ul>
+  <li>Linux with bash and the GNU tools (coreutils, grep, sed, gawk or mawk, findutils). The scripts use these.</li>
+  <li>Go 1.22 or later, to build PipeSynth itself.</li>
+  <li>A C compiler (<code>cc</code>) if you will write custom tools in C, or Python 3 for tools in Python.</li>
+</ul>
+
+<h3>Build it</h3>
+<p>In the folder that holds the PipeSynth source:</p>
+<pre><code>go build -o pipesynth ./cmd/pipesynth</code></pre>
+<p>This makes one program, <code>pipesynth</code>. Run it with no arguments to list its commands. After updating the source, build it again: the workbench and this guide are built into it.</p>
+
+<h3>Your first program</h3>
+<ol class="steps">
+  <li>Save the program above as <code>top.ps</code>. Programs are plain text; the extension is <code>.ps</code>.</li>
+  <li>Make some input:
+<pre><code>printf 'pear\napple\nfig\napple\nbanana\nfig\napple\n' &gt; fruit.txt</code></pre></li>
+  <li>Compile and run it:
+<pre><code>./pipesynth build -o top.sh top.ps
+./top.sh &lt; fruit.txt
+<span class="out">apple	3
+fig	2
+pear	1</span></code></pre></li>
+</ol>
+<p>The output columns are separated by a tab. <code>top.sh</code> is an ordinary script: copy it anywhere that has bash and the GNU tools, and it runs without PipeSynth.</p>
+
+<div class="tip"><p>To try the same program in the workbench, run <code>./pipesynth workbench top.ps</code>, open the address it prints, paste the fruit into <strong>Sample input</strong> and click any arrow in the graph. See <a href="#workbench">The workbench</a>.</p></div>
+
+<!-- ============================================================ -->
+<h2 id="language">Writing programs</h2>
+
+<h3 id="pipelines">Pipelines and stages</h3>
+<p>A program is a list of statements. Most statements are <em>pipelines</em>: stages joined by <code>|</code>, where each stage's output feeds the next. A stage is a function call such as <code>sort()</code> or <code>take(3)</code>. The first stage is a <em>source</em>, which reads data from somewhere:</p>
+<table>
+  <tr><th>Source</th><th>Reads</th></tr>
+  <tr><td><code>stdin()</code></td><td>The script's standard input.</td></tr>
+  <tr><td><code>file("data.tsv")</code></td><td>A file. Relative paths are relative to the folder the script runs in.</td></tr>
+  <tr><td><code>dir("photos", glob="*.jpg")</code></td><td>The paths of regular files below a folder.</td></tr>
+  <tr><td><code>exec("git log --format=%an")</code></td><td>The output of a shell command. The command is code: never build it from untrusted text.</td></tr>
+</table>
+
+<p>Layout is up to you. A statement continues onto the next line when a line ends with <code>|</code> or the next one starts with it, and line breaks inside parentheses and brackets are ignored. Everything after <code>#</code> on a line is a comment. These two programs are the same:</p>
+<pre><code>stdin() | sort() | take(3)
+
+stdin()
+  | sort()    <span class="c"># alphabetical</span>
+  | take(3)</code></pre>
+
+<p>The <a href="#reference">function reference</a> lists every function. In the workbench, start typing a function's name to see suggestions with their parameters.</p>
+
+<h3 id="values">Arguments and values</h3>
+<p>Arguments are given by name, <code>sort(col=2, numeric=true)</code>, or by position, <code>take(3)</code>. Positional values fill the parameters in the order the reference lists them, and must come before named ones: <code>file("x.tsv", sorted=true)</code>. Parameters you leave out take their defaults.</p>
+
+<table>
+  <tr><th>Kind of value</th><th>How to write it</th><th>Notes</th></tr>
+  <tr><td>Text</td><td><code>"hello"</code></td><td>In double quotes. Write <code>\"</code> for a quote, <code>\\</code> for a backslash, <code>\t</code> for a tab and <code>\n</code> for a newline.</td></tr>
+  <tr><td>Regex</td><td><code>/ERR_[0-9]+/</code></td><td>Extended regular expressions, as <code>grep -E</code> reads them. Write <code>\/</code> for a slash. A trailing <code>i</code> ignores case: <code>/error/i</code>. Regex parameters take only this form.</td></tr>
+  <tr><td>Number</td><td><code>3</code>, <code>2.5</code></td><td>Column numbers count from 1.</td></tr>
+  <tr><td>True or false</td><td><code>true</code>, <code>false</code></td><td></td></tr>
+  <tr><td>Columns</td><td><code>"1,3-5"</code></td><td>Text, for parameters that take several columns.</td></tr>
+  <tr><td>Command</td><td><code>["wc", "-l"]</code></td><td>A list of words, for <code>parallel</code>. Each word is passed as it is, so nothing needs shell quoting.</td></tr>
+</table>
+
+<p>The words <code>stream</code>, <code>emit</code>, <code>stdout</code>, <code>true</code> and <code>false</code> are reserved.</p>
+
+<h3 id="streams">Streams</h3>
+<p>A pipeline can be given a name with <code>stream</code>, and then used by other statements. This is how a program reads several inputs, or uses the same data twice:</p>
+<pre><code><span class="c"># Total spending per user. users.tsv holds id and name; tx.tsv holds id and amount.</span>
+<span class="k">stream</span> users = file("users.tsv") | sort(col=1)
+<span class="k">stream</span> tx    = file("tx.tsv")    | sort(col=1)
+
+join(users, tx)
+  | group_sum(key_cols="1,2", val_col=3, decimals=2)
+  | sort(col=3, numeric=true, desc=true)
+  | table()</code></pre>
+<p>With a <code>users.tsv</code> of <code>1 Ada</code>, <code>2 Bob</code>, <code>3 Cy</code> and five payments, it prints:</p>
+<pre><code><span class="out">1  Ada  10.75
+2  Bob  7.10
+3  Cy   7.00</span></code></pre>
+
+<p>The rules:</p>
+<ul>
+  <li>A stream must be defined before it is used, defined once, and used at least once.</li>
+  <li>A bare name among a function's arguments is a stream: <code>join(users, tx)</code>.</li>
+  <li>Piping into a function gives it its first stream, so <code>users | join(tx)</code> is the same as <code>join(users, tx)</code>.</li>
+  <li>A pipeline may start with a stream's name: <code>users | take(5)</code>.</li>
+  <li>A stream can be read by several stages. PipeSynth copies the data as needed.</li>
+</ul>
+
+<h3 id="output">Output</h3>
+<p>Exactly one pipeline is not a stream definition, and its result is the program's output. It goes to standard output unless the pipeline ends with <code>emit</code>:</p>
+<pre><code>file("app.log")
+  | match(/error/i)
+  | emit("errors.txt")      <span class="c"># or emit(stdout)</span></code></pre>
+<p><code>emit("file")</code> replaces the file only after every stage has succeeded, so a failed run never leaves a half-written file, and the output file may also be one of the inputs. Nothing can follow <code>emit</code>, and it cannot be used inside a stream definition.</p>
+<p>To save a copy of the data part-way through as well, use <code>tee("copy.txt")</code> as a stage. The copy is complete even if a later stage, such as <code>take</code>, stops reading early.</p>
+
+<h3 id="records">Records and columns</h3>
+<p>Data flows between stages as <em>records</em>:</p>
+<ul>
+  <li><strong>Lines</strong> are the usual record. A last line without a newline still counts.</li>
+  <li><strong>Columns</strong> within a line are separated by <strong>tabs</strong>, the only column separator between stages. To read other separators, such as commas, use the <code>delimiter</code> parameter of <code>select</code> or <code>cut</code>; they output tabs. <code>table()</code> aligns tab-separated columns for reading.</li>
+  <li><strong>File names</strong> from <code>dir</code> are NUL-terminated, because a file name may contain a newline. PipeSynth converts between NUL-terminated records and lines wherever a stage needs the other kind, and the conversion keeps such a name as one record. You can also convert explicitly with <code>to_lines()</code> and <code>to_nul()</code>.</li>
+</ul>
+<p>Text is handled as bytes, with <code>LC_ALL=C</code>. Sorting is by byte value, so <code>B</code> comes before <code>a</code>, and any input is safe, even if it is not valid UTF-8.</p>
+
+<h3 id="order">Sorted input</h3>
+<p>Several tools only give correct answers on sorted input. PipeSynth tracks which data is sorted, and how, and refuses a program where it is not, rather than give wrong results:</p>
+<table>
+  <tr><th>Function</th><th>Needs its input</th></tr>
+  <tr><td><code>join</code></td><td>Both inputs sorted by the join column: <code>sort(col=1)</code> for the default.</td></tr>
+  <tr><td><code>diff_left</code>, <code>intersect</code></td><td>Both inputs sorted: <code>sort()</code>.</td></tr>
+  <tr><td><code>uniq</code>, <code>count_adjacent</code></td><td>Sorted, so that identical lines are next to each other.</td></tr>
+  <tr><td><code>repeated_by_key</code></td><td>Sorted by its key column.</td></tr>
+</table>
+<p>PipeSynth does not add sorts for you, because a sort costs time on large data. Add the <code>sort</code> it asks for. If a file is already sorted, say so instead: <code>file("ids.txt", sorted=true)</code>, adding <code>sorted_col=1</code> if it is sorted by a column. If a later stage makes a sort unnecessary, the optimizer removes it.</p>
+
+<h3 id="options">Options</h3>
+<p>A line starting with <code>@opt</code> sets an option for the whole program:</p>
+<table>
+  <tr><th>Option</th><th>Values</th></tr>
+  <tr><td><code>@opt mode = "fastest"</code></td><td><code>"fastest"</code> (the default), <code>"smallest"</code> or <code>"none"</code>. See <a href="#optimizer">The optimizer</a>. <code>build -mode</code> overrides it.</td></tr>
+  <tr><td><code>@opt locale = "C"</code></td><td>Only <code>"C"</code>, which is what scripts always use.</td></tr>
+</table>
+
+<h3 id="errors">Reading error messages</h3>
+<p>Errors give the file, line and column, and usually say what to do:</p>
+<pre><code><span class="out">err.ps:1:11: unknown function srot; did you mean sort?
+err.ps:1:25: take has no parameter n; it takes count
+users.ps:3:1: input a must be sorted by column 1, but is not known to be sorted
+fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacent</span></code></pre>
+<p>A few common ones:</p>
+<table>
+  <tr><th>Message</th><th>What to do</th></tr>
+  <tr><td>unknown function X</td><td>Check the spelling, or see <a href="#tools">Custom tools</a> to create it.</td></tr>
+  <tr><td>… must be sorted …</td><td>Add the <code>sort</code> it names before the stage, or mark the file <code>sorted=true</code>. See <a href="#order">Sorted input</a>.</td></tr>
+  <tr><td>stream X is never used</td><td>Use it, or delete its definition.</td></tr>
+  <tr><td>stream X is not defined yet</td><td>Move its definition above the line that uses it.</td></tr>
+  <tr><td>only one pipeline can produce the output</td><td>Name the extra pipeline with <code>stream</code>, or save its data with <code>tee</code>.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="workbench">The workbench</h2>
+<p>The workbench is PipeSynth's development environment: a page in your browser where you write a program, see it as a graph, look at the data on any pipe, change stages by clicking, and build missing tools.</p>
+
+<h3 id="wb-start">Starting it</h3>
+<pre><code>./pipesynth workbench myprogram.ps</code></pre>
+<ol class="steps">
+  <li>Start it from the folder that holds your data: files the program reads, such as <code>file("users.tsv")</code>, are found there. Give the path to <code>pipesynth</code> if it lives elsewhere.</li>
+  <li>It prints an address such as <code>http://127.0.0.1:41234/?token=5f3a…</code>. Open the whole address in a browser; in many terminals you can Ctrl+click it. The token is a secret that changes each time, and the page will not open without it, because the workbench runs commands.</li>
+  <li>If the program file does not exist yet, you start with a small example, and <strong>Save</strong> creates the file. With no file name at all, Save asks for one.</li>
+  <li>Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop it.</li>
+</ol>
+<table>
+  <tr><th>Option</th><th>Meaning</th></tr>
+  <tr><td><code>-addr 127.0.0.1:8080</code></td><td>Listen on a fixed port instead of a free one. Only addresses on this computer (loopback) are allowed.</td></tr>
+  <tr><td><code>-tools DIR</code></td><td>Folder of custom tools, where the Gap Builder starts new ones. The default is <code>tools</code>.</td></tr>
+  <tr><td><code>-timeout 30s</code></td><td>How long a look at a pipe may run before it is stopped. The default is <code>10s</code>.</td></tr>
+</table>
+<p>The <strong>Guide</strong> button at the top of the workbench opens this guide.</p>
+
+<h3 id="wb-layout">The screen</h3>
+<ul>
+  <li><strong>Program</strong>, top left: the text of the program.</li>
+  <li><strong>Problems</strong>, below it: errors, with their line and column. Click one to go to it.</li>
+  <li><strong>Sample input</strong>, bottom left: the text that <code>stdin()</code> reads when you look at a pipe. <strong>Load file…</strong> fills it from a file of up to 16 MiB. The browser remembers the sample for each program.</li>
+  <li><strong>Graph</strong>, top right: the program's stages, from the sources at the top to the output at the bottom.</li>
+  <li><strong>Inspector</strong>, bottom right: whatever you click in the graph: a pipe's data, a stage's settings, or a tool's code.</li>
+</ul>
+<p>The bar at the top shows the file name, a dot when there are unsaved changes, and a status line that reports what just happened.</p>
+<p>In the graph:</p>
+<ul>
+  <li>Sources are green. The box at the bottom is where the output goes.</li>
+  <li>Small dashed boxes such as <code>to_lines</code> are conversions the compiler added between file names and lines. They have no text of their own.</li>
+  <li>Where a named stream's data leaves its last stage, the stream's name is written in italics.</li>
+  <li>An <strong>amber</strong> stage is a function that no tool provides yet: see <a href="#wb-gaps">The Gap Builder</a>. A custom tool that is not built yet has a dashed amber border.</li>
+  <li>Stages made by the line the cursor is on are outlined in blue.</li>
+</ul>
+
+<h3 id="wb-editor">Editing the program</h3>
+<ul>
+  <li>The program is checked as you type. Errors are underlined and listed under the program.</li>
+  <li>While the program has errors, the graph fades and shows the last version that compiled.</li>
+  <li>Start typing a function name to see suggestions with their parameters. <kbd>↑</kbd> <kbd>↓</kbd> choose, <kbd>Tab</kbd> or <kbd>Enter</kbd> accepts, <kbd>Esc</kbd> closes the list. Otherwise <kbd>Tab</kbd> inserts two spaces.</li>
+  <li>Clicking a stage in the graph and choosing <strong>Show in program</strong> moves the cursor to its text.</li>
+</ul>
+
+<h3 id="wb-pipes">Looking at the data</h3>
+<p>Click any arrow (pipe) in the graph. The workbench runs the program up to that point on the sample input and shows, in the inspector:</p>
+<ul>
+  <li>how many records and bytes came through, how long it took, and the exit status;</li>
+  <li>the first 25 records, with invisible characters marked: <code>TAB</code>, <code>NL</code> (the newline at the end of a record), <code>NUL</code> and <code>CR</code>. A record longer than 2,000 bytes is cut and marked <code>CUT</code>;</li>
+  <li>if a stage failed, its error message.</li>
+</ul>
+<p><strong>Count every pipe</strong> does this for every pipe and labels each with its record count, which is a quick way to see where data disappears.</p>
+<p>Looking at a pipe never changes anything on disk: copies that <code>tee</code> would save go to a temporary folder, and <code>emit</code> is not run. It runs the program as written, before optimization. A run that takes longer than the time limit is stopped, and the counts then cover what came through before that.</p>
+<div class="note"><p>Looking at a pipe does run the program, including any <code>exec</code> commands and custom tools in it, and reads the files it names. Only open programs you trust.</p></div>
+
+<h3 id="wb-graph">Changing the program from the graph</h3>
+<p>Changes made from the graph are written into the program text, changing only the stage concerned, so your comments and layout stay. A change that would not compile is refused with the reason. <kbd>Ctrl</kbd>+<kbd>Z</kbd> in the program undoes it. Changes from the graph wait while the program text has errors.</p>
+<h4>Change a stage</h4>
+<p>Click a stage. The inspector shows a form with its parameters and, for stages that read other streams, which streams those are. A parameter left empty takes its default; the form shows the default in grey. Click <strong>Apply</strong>. Values equal to the default are left out of the text.</p>
+<h4>Add a stage</h4>
+<p>Click a pipe, then <strong>Insert a stage here…</strong>. Choose the function, fill in its parameters and click <strong>Insert</strong>. The new stage is selected afterwards, so you can click the pipe below it to see what it does.</p>
+<h4>Delete a stage</h4>
+<p>Click a stage, then <strong>Delete stage</strong>. A source, or the first stage of a statement, has to be deleted in the text. Deleting the only stage that reads a stream is refused, because the stream would be unused.</p>
+
+<h3 id="wb-streams">Working with streams</h3>
+<h4>Combine two streams</h4>
+<p>Insert a function that reads two streams, such as <code>join</code>, <code>filter_by_set</code>, <code>diff_left</code>, <code>intersect</code> or <code>zip</code>, on a pipe. The pipe is its first stream. For the second, choose a stream the program defines, or <strong>a new stream…</strong>: give it a name, a source such as <code>file</code>, and the source's settings. The workbench writes the new stream's definition above the stage that reads it:</p>
+<pre><code><span class="k">stream</span> season = file(path="season.txt")
+
+stdin()
+  | sort()
+  | uniq()
+  | filter_by_set(season)
+  | take(5)</code></pre>
+<h4>Name a pipe</h4>
+<p>Click a pipe, then <strong>Name as a stream…</strong>, and give a name. The pipeline is split there into a stream and a statement that reads it, so other stages can read the same data by name:</p>
+<pre><code><span class="k">stream</span> sorted = stdin()
+  | sort()
+
+sorted
+  | uniq()</code></pre>
+
+<h3 id="wb-gaps">The Gap Builder</h3>
+<p>Sometimes no function does what you need. Write the call anyway, with a comment saying what it should do:</p>
+<pre><code>stdin()
+  | take(10)
+  | shout(suffix="!")   <span class="c"># Every line in capitals, then the suffix.</span>
+  | sort()</code></pre>
+<p>The workbench shows <code>shout</code> in amber. The rest of the graph still works, so you can click the pipe into it to see the records it will receive. Then:</p>
+<ol class="steps">
+  <li><strong>Click the amber stage.</strong> The Gap Builder shows what the program needs from the tool, worked out from how the program uses it: what it reads, what it must write (for example tab-separated lines, if a later stage reads columns), its options with the values the program passes, and its exit codes. The comment beside the call becomes its description. <strong>gap_spec.json</strong> shows the same as a file.</li>
+  <li><strong>Choose C99 or Python 3 and click Start the tool.</strong> This writes a folder <code>tools/shout/</code> with starter code, <code>manifest.json</code> (how the compiler calls the tool) and <code>gap_spec.json</code>. The stage turns into a custom tool.</li>
+  <li><strong>Write the code.</strong> The inspector now shows the tool's files. The starter code already reads options and records; the <code>TODO</code> comments mark the parts to write. It also stops with "not implemented yet" until you remove that line, so an unfinished tool can never give wrong results quietly.</li>
+  <li><strong>Click Build</strong> to compile a C tool (Python tools get <strong>Check</strong>, a syntax check). If it fails, the compiler's messages appear below the code; click one to select the line it is about.</li>
+  <li><strong>Click Test with the sample.</strong> This saves, builds if needed, runs the program through the tool and shows what comes out of it.</li>
+</ol>
+<p>The tool's state is shown above its code: <em>not built yet</em>, <em>built</em>, or <em>the code has changed since the last build</em>. <strong>Back to the stage</strong> returns to the stage's form, whose <strong>Tool code…</strong> button opens the code again. Saving <code>manifest.json</code> reloads the tools; a manifest that does not load is put back as it was, and the error shown.</p>
+<p>A tool is an ordinary program in its folder. To run an exported script that uses it, see <a href="#tools">Custom tools</a>.</p>
+
+<h3 id="wb-save">Saving and exporting</h3>
+<ul>
+  <li><strong>Save</strong> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the program. A new program asks for a file name ending in <code>.ps</code>. The browser warns you before you leave the page with unsaved changes.</li>
+  <li><strong>Export script</strong> writes the optimized bash script, the same as <code>pipesynth build</code>. If the program uses custom tools, the status line says which folders must be on <code>PATH</code> when it runs.</li>
+</ul>
+
+<h3 id="wb-keys">Keyboard</h3>
+<table>
+  <tr><th>Keys</th><th>Where</th><th>Does</th></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Anywhere</td><td>Saves the program; in a tool's code, saves that file.</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Program</td><td>Undoes typing, and changes made from the graph.</td></tr>
+  <tr><td><kbd>Tab</kbd></td><td>Program</td><td>Accepts a suggestion, or inserts two spaces.</td></tr>
+  <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> <kbd>Esc</kbd></td><td>Suggestions</td><td>Choose, accept or close.</td></tr>
+  <tr><td><kbd>Tab</kbd></td><td>Tool code</td><td>Inserts four spaces.</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="cli">The command line</h2>
+
+<h3 id="build">Building scripts</h3>
+<pre><code>./pipesynth build -o top.sh top.ps        <span class="c"># write the script</span>
+./pipesynth build top.ps                  <span class="c"># print it instead</span>
+./pipesynth build -explain -o top.sh top.ps   <span class="c"># also list what the optimizer changed</span>
+./pipesynth build -mode none -o top.sh top.ps <span class="c"># compile exactly as written</span>
+./pipesynth ops                           <span class="c"># list functions and their parameters</span></code></pre>
+<p>Add <code>-tools DIR</code> when the program uses <a href="#tools">custom tools</a>. <code>build</code> also reads <a href="#json">JSON graphs</a>.</p>
+
+<h3 id="running">Running scripts</h3>
+<p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments. Its exit status says whether it worked:</p>
+<table>
+  <tr><th>Exit status</th><th>Meaning</th></tr>
+  <tr><td>0</td><td>Every stage succeeded.</td></tr>
+  <tr><td>127</td><td>A tool the script needs is not installed. The script checks before starting and lists the missing ones.</td></tr>
+  <tr><td>Anything else</td><td>A stage failed, for example because an input file is missing. Its error message is on standard error.</td></tr>
+</table>
+<div class="note"><p>A script that fails may already have printed part of its output, so check the exit status before using the output. Output written with <code>emit("file")</code> is safe: the file is only replaced on success.</p></div>
+<p>Scripts tolerate tools that stop reading early, such as <code>take</code>, and they treat a tool's "nothing matched" status as success, as for <code>grep</code>. They clean up their temporary files even when they fail.</p>
+
+<h3 id="optimizer">The optimizer</h3>
+<p>Every change keeps the output byte-for-byte identical, including the order of equal lines.</p>
+<ul>
+  <li><strong>Filters move ahead of sorts</strong>, so less data is sorted: <code>match</code>, <code>filter_by_set</code>, and <code>select</code> without <code>fields</code>, when its condition depends only on the current line.</li>
+  <li><strong>Unneeded sorts are dropped</strong>: when a later stage sorts again or ignores order, or when the input is already in exactly that order.</li>
+  <li><strong><code>sort | uniq</code> becomes <code>sort -u</code></strong>, and <code>to_lines</code> next to <code>to_nul</code> cancel out.</li>
+  <li><strong>Sorts get more memory</strong> (256 MB each, in mode <code>fastest</code> only), which makes them much faster on large input.</li>
+</ul>
+<table>
+  <tr><th>Mode</th><th>Does</th></tr>
+  <tr><td><code>fastest</code></td><td>Everything above. The default.</td></tr>
+  <tr><td><code>smallest</code></td><td>Everything except the extra sort memory, for machines where memory is tight.</td></tr>
+  <tr><td><code>none</code></td><td>Nothing: the script runs the stages exactly as written.</td></tr>
+</table>
+<p>To see the difference on your own data, run <code>./pipesynth bench top.ps</code> in the folder with the data; a program that reads standard input needs <code>-stdin FILE</code>. It runs both versions several times, compares time, memory and script size, and fails if their outputs differ. It compares the output instead of writing <code>emit</code>'s file. Because it runs the program repeatedly, a program with <code>tee</code>, <code>parallel</code>, <code>exec</code> or a custom tool only runs with <code>-force</code>.</p>
+
+<!-- ============================================================ -->
+<h2 id="tools">Custom tools</h2>
+<p>A custom tool is a small program of your own that PipeSynth uses like a built-in function. It reads records on standard input, writes records on standard output and exits with 0 on success. Each tool lives in its own folder inside a tools folder:</p>
+<pre><code>tools/
+  shout/
+    ps_shout.c       <span class="c"># the code (ps_shout for Python)</span>
+    ps_shout         <span class="c"># the built program</span>
+    manifest.json    <span class="c"># how the compiler calls it</span>
+    gap_spec.json    <span class="c"># what the program needed, for reference</span></code></pre>
+
+<h3>Starting one</h3>
+<p>In the workbench, use <a href="#wb-gaps">the Gap Builder</a>. From the command line, write the call into the program and run:</p>
+<pre><code>./pipesynth gaps visits.ps              <span class="c"># C starter code in tools/NAME/</span>
+./pipesynth gaps -lang python visits.ps <span class="c"># Python instead</span></code></pre>
+<p>Either way, existing tool folders are never overwritten. If a name looks like a misspelling of an existing function, you are warned.</p>
+
+<h3>Finishing one</h3>
+<ol class="steps">
+  <li>Write the parts marked <code>TODO</code>, and remove the "not implemented yet" line.</li>
+  <li>Build a C tool with the command at the top of its source, run in the tool's folder: <code>cc -std=c99 -Wall -Wextra -O2 -o ps_shout ps_shout.c</code>. A Python tool needs no build.</li>
+  <li>Check <code>manifest.json</code>. It starts from cautious assumptions, such as unsorted output; if your tool guarantees more, say so there and the compiler can use it.</li>
+</ol>
+
+<h3>Using one</h3>
+<pre><code>./pipesynth build -tools tools -o visits.sh visits.ps
+PATH="$PWD/tools/shout:$PATH" ./visits.sh</code></pre>
+<p>Scripts find custom tools on <code>PATH</code>. To avoid that, pack the script and its tools into a <a href="#bundles">bundle</a>. Use <code>-tools</code> with <code>build</code>, <code>bench</code> and <code>ops</code> too; the workbench and <code>gaps</code> use <code>tools</code> unless told otherwise.</p>
+
+<!-- ============================================================ -->
+<h2 id="bundles">Bundles</h2>
+<p>A bundle packs a script with the custom tools it uses, to run on another machine:</p>
+<pre><code>./pipesynth build -tools tools -bundle visits.tar.gz visits.ps
+tar -xzf visits.tar.gz &amp;&amp; ./visits/run.sh</code></pre>
+<ul>
+  <li><code>run.sh</code> is the script. It runs the tools from the bundle's <code>bin/</code> folder by their full path, so <code>PATH</code> does not matter, and the folder can be moved.</li>
+  <li><code>bundle.json</code> describes it for other programs: what it reads, where its output goes, the system tools it needs, and a checksum for each custom tool.</li>
+</ul>
+<p>The target still needs bash and the GNU tools; <code>run.sh</code> names any that are missing before it starts. Building fails if a custom tool has not been compiled, and warns if one needs shared libraries; compile C tools with <code>-static</code> if the target machine may differ.</p>
+
+<!-- ============================================================ -->
+<h2 id="hosts">Calling from other programs</h2>
+<p>Programs in other languages can run pipelines directly, passing data in memory. Both ways below accept a <code>.ps</code> program, a <code>.json</code> graph, or a compiled script such as a bundle's <code>run.sh</code>. Each run still starts bash and the pipeline's tools, which takes a few milliseconds for a small pipeline.</p>
+
+<h3>Python, through the C library</h3>
+<pre><code>go build -buildmode=c-shared -o libpipesynth.so ./cmd/libpipesynth</code></pre>
+<pre><code>import pipesynth            <span class="c"># bindings/python/pipesynth.py; set PIPESYNTH_LIB=./libpipesynth.so</span>
+
+top = pipesynth.run("top.ps", b"pear\napple\napple\n")   <span class="c"># bytes in, bytes out</span>
+stats = pipesynth.run_file("top.ps", "in.txt", "out.txt") <span class="c"># files in and out</span></code></pre>
+<p>A failure raises <code>pipesynth.PipelineError</code>, whose <code>exit_code</code> is the pipeline's exit status. Calls release Python's lock, so several threads can run pipelines at once. Other languages can use the library's C interface directly; it is described in <code>cmd/libpipesynth/pipesynth.h</code>.</p>
+
+<h3>Any language, through pipesynthd</h3>
+<p><code>pipesynthd</code> compiles pipelines once and serves them over a Unix socket that only you can use:</p>
+<pre><code>go build -o pipesynthd ./cmd/pipesynthd
+./pipesynthd 1=top.ps 2=clean.ps      <span class="c"># each pipeline gets an id from 0 to 65535</span></code></pre>
+<pre><code><span class="c"># Python</span>
+with pipesynth.Client() as client:
+    top = client.run(1, b"pear\napple\n")</code></pre>
+<pre><code><span class="c">// Node 22.18 or later; uses only Node's own modules</span>
+import { Client } from "./bindings/node/pipesynth.ts";
+const client = await Client.connect();
+const top = await client.run(1, "pear\napple\n");   <span class="c">// a Buffer</span>
+client.close();</code></pre>
+<p>Failures raise <code>PipelineError</code> in both. The socket is <code>$XDG_RUNTIME_DIR/pipesynth.sock</code> unless <code>-socket</code> says otherwise. <code>-jobs</code> limits how many pipelines run at once, and <code>-max-input</code> and <code>-max-output</code> limit request and output sizes (16 MiB each by default). Paths in the pipelines are relative to the folder <code>pipesynthd</code> starts in. <kbd>Ctrl</kbd>+<kbd>C</kbd> lets running requests finish, then stops it. Other languages can talk to it directly; the message format is in section 8.3 of the development plan.</p>
+
+<!-- ============================================================ -->
+<h2 id="json">JSON graphs</h2>
+<p>Programs that generate pipelines can write them as JSON instead of the language. <code>build</code>, <code>bench</code>, the library and <code>pipesynthd</code> accept files ending in <code>.json</code>:</p>
+<pre><code>{
+  "name": "user_spending",
+  "root": "report",
+  "nodes": [
+    {"id": "users", "op": "SourceFile", "params": {"path": "users.tsv"}},
+    {"id": "tx", "op": "SourceFile", "params": {"path": "tx.tsv"}},
+    {"id": "users_by_id", "op": "Sort", "inputs": ["users"], "params": {"col": 1}},
+    {"id": "tx_by_id", "op": "Sort", "inputs": ["tx"], "params": {"col": 1}},
+    {"id": "joined", "op": "InnerJoin", "inputs": ["users_by_id", "tx_by_id"]},
+    {"id": "report", "op": "FormatTable", "inputs": ["joined"]}
+  ]
+}</code></pre>
+<ul>
+  <li><code>nodes</code> lists the stages. <code>op</code> is the function's operator name, shown beside each function in the <a href="#reference">reference</a>; <code>inputs</code> names the nodes it reads, in order; <code>params</code> uses the same parameter names as the language.</li>
+  <li><code>root</code> is the node whose output is the result. <code>output</code>, if given, is a file to write instead of standard output, and <code>mode</code> an optimizer mode.</li>
+</ul>
+<p>The folder <code>examples/</code> in the source has each example program in both forms.</p>
+
+<!-- ============================================================ -->
+<h2 id="reference">Function reference</h2>
+<p>All {{.Count}} functions available here{{if .Custom}}, custom tools included{{end}}, by what they do. In each signature, <code>name:type</code> is a parameter, <code>=value</code> its default, and <code>?</code> marks an optional parameter with no default. Parameters with neither are required.</p>
+<ul class="toc-fns">
+{{- range .Groups}}{{range .Functions}}
+  <li><a href="#fn-{{.Name}}">{{.Name}}</a></li>
+{{- end}}{{end}}
+</ul>
+{{range .Groups}}
+<h3>{{.Title}}</h3>
+{{if .Intro}}<p>{{.Intro}}</p>{{end}}
+{{- range .Functions}}
+<div class="fn" id="fn-{{.Name}}">
+  <h4>{{.Name}}<span class="op">{{.Op}}</span>{{if .Custom}}<span class="custom">custom tool</span>{{end}}</h4>
+  <div class="sig">{{.Signature}}</div>
+  <p>{{.Description}}</p>
+  <dl>
+    {{- range $i, $r := .Reads}}<dt>{{if eq $i 0}}Reads{{else}}Also reads{{end}}</dt><dd>{{$r}}</dd>{{end}}
+    {{- if not .Reads}}<dt>Reads</dt><dd>nothing from a pipe: it starts a pipeline</dd>{{end}}
+    <dt>Writes</dt><dd>{{.Writes}}</dd>
+    <dt>Runs</dt><dd><code>{{.Tool}}</code></dd>
+  </dl>
+  {{- if .Params}}
+  <table>
+    <tr><th>Parameter</th><th>Type</th><th>Default</th></tr>
+    {{- range .Params}}
+    <tr><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td>{{if .Required}}<span class="req">required</span>{{else if .Default}}<code>{{.Default}}</code>{{else}}none{{end}}</td></tr>
+    {{- end}}
+  </table>
+  {{- end}}
+</div>
+{{- end}}
+{{end}}
+
+<!-- ============================================================ -->
+<h2 id="commands">Command reference</h2>
+<table>
+  <tr><th>Command</th><th>Does</th><th>Options</th></tr>
+  <tr><td><code>pipesynth build PROGRAM</code></td><td>Compiles a program or JSON graph into a bash script.</td><td><code>-o FILE</code> write to a file instead of standard output<br><code>-mode M</code> fastest, smallest or none<br><code>-explain</code> list the optimizer's changes<br><code>-bundle FILE.tar.gz</code> write a bundle<br><code>-tools DIR</code> custom tools</td></tr>
+  <tr><td><code>pipesynth bench PROGRAM</code></td><td>Compares the optimized and unoptimized scripts on real data.</td><td><code>-stdin FILE</code> standard input<br><code>-runs N</code> runs of each (default 3)<br><code>-mode M</code><br><code>-force</code> allow tee, parallel, exec and custom tools<br><code>-tools DIR</code></td></tr>
+  <tr><td><code>pipesynth gaps PROGRAM</code></td><td>Starts the custom tools a program lacks.</td><td><code>-lang c|python</code> (default c)<br><code>-tools DIR</code> (default tools)</td></tr>
+  <tr><td><code>pipesynth ops</code></td><td>Lists the functions and their parameters.</td><td><code>-tools DIR</code></td></tr>
+  <tr><td><code>pipesynth workbench [PROGRAM]</code></td><td>Starts the workbench.</td><td><code>-addr HOST:PORT</code> (default 127.0.0.1:0, a free port)<br><code>-tools DIR</code> (default tools)<br><code>-timeout D</code> (default 10s)</td></tr>
+  <tr><td><code>pipesynth guide</code></td><td>Writes this guide to a file, to read without the workbench.</td><td><code>-o FILE</code> (default pipesynth-guide.html)<br><code>-tools DIR</code> include custom tools in the reference</td></tr>
+  <tr><td><code>pipesynthd ID=PROGRAM…</code></td><td>Serves pipelines over a Unix socket.</td><td><code>-socket PATH</code><br><code>-jobs N</code><br><code>-max-input BYTES</code><br><code>-max-output BYTES</code></td></tr>
+</table>
+<p>Every command lists its options with <code>-h</code>, for example <code>./pipesynth build -h</code>.</p>
+
+<!-- ============================================================ -->
+<h2 id="trouble">Troubleshooting</h2>
+<h4>The workbench page says it needs a token</h4>
+<p>Open the whole address the workbench printed, including <code>?token=…</code>. The token changes every time the workbench starts, so an old bookmark will not work.</p>
+<h4>A file the program reads is not found</h4>
+<p>Relative paths are relative to the folder where the workbench or the script was started. Start it from the folder with your data, or use a full path.</p>
+<h4>The graph is faded</h4>
+<p>The program has errors; the graph shows the last version that compiled. Fix the problems listed under the program.</p>
+<h4>A pipe shows "failed" or no records</h4>
+<p>Click it: the inspector shows the error from the stage that failed. If a stage reads <code>stdin()</code>, check that the sample input is not empty. If it says it stopped after a time limit, the sample may be too large, or a command may be waiting for input; raise the limit with <code>-timeout</code>.</p>
+<h4>A script exits with 127</h4>
+<p>A tool it needs is missing; the message lists which. For a custom tool, put its folder on <code>PATH</code>, or use a <a href="#bundles">bundle</a>.</p>
+<h4>A custom tool says "not implemented yet"</h4>
+<p>Remove that line from its starter code once the tool works, then build it again.</p>
+<h4>Changes to the program's code made outside the workbench do not appear</h4>
+<p>The workbench reads the program when the page loads. Reload the page, after saving or discarding the changes in the workbench. Tools changed on disk are also reloaded with the page.</p>
+<h4>After updating PipeSynth, the workbench looks the same</h4>
+<p>Build <code>pipesynth</code> again and restart the workbench: the page is built into the program.</p>
+</main>
+</div>
+</body>
+</html>

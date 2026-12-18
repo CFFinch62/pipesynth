@@ -73,7 +73,7 @@ body {
   flex-direction: column;
 }
 
-button, .file-button {
+button, .file-button, a.button {
   font: inherit;
   color: var(--text);
   background: var(--panel);
@@ -82,8 +82,9 @@ button, .file-button {
   padding: 5px 12px;
   cursor: pointer;
 }
-button:hover, .file-button:hover { border-color: var(--edge); }
-button:focus-visible, .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+a.button { text-decoration: none; display: inline-block; }
+button:hover, .file-button:hover, a.button:hover { border-color: var(--edge); }
+button:focus-visible, .file-button:focus-within, a.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.small, .file-button { padding: 2px 9px; font-size: 12.5px; }
 button:disabled { opacity: .5; cursor: default; }

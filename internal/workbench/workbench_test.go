@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,9 @@ func TestAccess(t *testing.T) {
 		{"api without token", "GET", "http://127.0.0.1:9/api/state", "", "", 403},
 		{"api from a form", "POST", "http://127.0.0.1:9/api/save", s.Token(), "text/plain", 415},
 		{"api from another host", "GET", "http://evil.example:9/api/state", s.Token(), "", 403},
+		{"guide", "GET", "http://127.0.0.1:9/guide", "", "", 200},
+		{"guide from another host", "GET", "http://evil.example:9/guide", "", "", 403},
+		{"guide's template", "GET", "http://127.0.0.1:9/static/guide.html", "", "", 404},
 	} {
 		r := httptest.NewRequest(c.method, c.url, strings.NewReader("{}"))
 		if c.token != "" {
@@ -93,7 +97,7 @@ func TestAccess(t *testing.T) {
 		if w.Code != c.want {
 			t.Errorf("%s: status %d, want %d: %s", c.name, w.Code, c.want, w.Body.String())
 		}
-		if w.Code == 200 && !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+		if csp := w.Header().Get("Content-Security-Policy"); w.Code == 200 && !strings.Contains(csp, "default-src 'self'") && !strings.Contains(csp, "default-src 'none'") {
 			t.Errorf("%s: no content security policy", c.name)
 		}
 	}
@@ -536,5 +540,52 @@ func TestNoToolsDirectory(t *testing.T) {
 	var e map[string]string
 	if code := call(t, s, "tool/create", request{Source: shoutProgram, Name: "shout", Lang: "c"}, &e); code != 422 || !strings.Contains(e["error"], "-tools") {
 		t.Errorf("%d %v", code, e)
+	}
+}
+
+func TestGuide(t *testing.T) {
+	s, dir := toolServer(t)
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9/guide", nil)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	page := w.Body.String()
+	if w.Code != 200 || w.Header().Get("Content-Security-Policy") != guidePolicy {
+		t.Fatalf("%d %v", w.Code, w.Header())
+	}
+	reg, _ := registry.Core()
+	for _, m := range reg.All() {
+		if !strings.Contains(page, `id="fn-`+m.DSLName+`"`) {
+			t.Errorf("no entry for %s", m.DSLName)
+		}
+	}
+	for _, want := range []string{
+		`must be sorted by the column given by left_col`,
+		`<code>a | join(b)</code>`, // group intros are markup
+		`whole number, at least 0`, // take's count
+		`<td><code>pattern</code></td><td>regex, written /like this/</td><td><span class="req">required</span></td>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "{{") || strings.Contains(page, "custom tool</span>") {
+		t.Error("template text or a custom tool in the guide")
+	}
+	// Every link inside the page has a target.
+	for _, m := range regexp.MustCompile(`href="#([^"]+)"`).FindAllStringSubmatch(page, -1) {
+		if !strings.Contains(page, `id="`+m[1]+`"`) {
+			t.Errorf("link to #%s goes nowhere", m[1])
+		}
+	}
+
+	// Custom tools are listed once they exist.
+	var a toolAnswer
+	call(t, s, "tool/create", request{Source: shoutProgram, Name: "shout", Lang: "python"}, &a)
+	page2, err := Guide(s.registry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page2), `id="fn-shout"`) || !strings.Contains(string(page2), "custom tools included") {
+		t.Errorf("custom tool missing from the guide (tools in %s)", dir)
 	}
 }

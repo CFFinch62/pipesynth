@@ -26,6 +26,7 @@ const usage = `usage:
   pipesynth gaps [options] pipeline.ps                   start the tools a pipeline lacks
   pipesynth ops [-tools dir]                             list the available functions
   pipesynth workbench [options] [pipeline.ps]            edit and inspect a pipeline in a browser
+  pipesynth guide [-o guide.html]                        write the user guide, to open in a browser
 
 build and bench also accept a pipeline graph in a file ending in .json. -tools
 names a directory of custom tools; gaps writes new ones there (default "tools").
@@ -57,6 +58,8 @@ func run(args []string) error {
 		return gaps(reg, args[1:])
 	case "workbench":
 		return runWorkbench(reg, args[1:])
+	case "guide":
+		return writeGuide(reg, args[1:])
 	case "ops":
 		fs := flag.NewFlagSet("ops", flag.ExitOnError)
 		tools := fs.String("tools", "", "directory of custom tools")

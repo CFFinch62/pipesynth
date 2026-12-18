@@ -4,11 +4,14 @@ PipeSynth compiles short stream programs into standalone bash scripts built from
 
 ## Use
 
+The full user guide is built into PipeSynth: open it with the **Guide** button in the workbench, or write it to a file with `./pipesynth guide` and open that in a browser. This README is a summary.
+
 Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux. The tests also need a C compiler and Python 3, and use Node 22.18 or later if it is installed.
 
 ```sh
 go build -o pipesynth ./cmd/pipesynth
 ./pipesynth ops                                           # list functions and parameters
+./pipesynth guide                                         # write the user guide to pipesynth-guide.html
 ./pipesynth build -o novel.sh examples/novel_errors.ps    # compile
 ./novel.sh                                                # reads today.log and baseline.log here
 ```
