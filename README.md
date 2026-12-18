@@ -15,8 +15,9 @@ go build -o pipesynth ./cmd/pipesynth
 ./pipesynth ops                                           # list functions and parameters
 ./pipesynth guide                                         # write the user guide to pipesynth-guide.html
 cd examples/data                                          # sample files for the examples
-../../pipesynth build -o /tmp/novel.sh ../novel_errors.ps # compile
-/tmp/novel.sh                                             # reads today.log and baseline.log here
+../../pipesynth run ../novel_errors.ps                    # compile and run; reads today.log and baseline.log here
+../../pipesynth build -o /tmp/novel.sh ../novel_errors.ps # or write the script, to run anywhere
+/tmp/novel.sh
 ```
 
 A program names streams and ends with one pipeline that produces the output:

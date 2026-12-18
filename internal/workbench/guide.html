@@ -130,6 +130,7 @@ td code { white-space: nowrap; }
     <li><a href="#cli">The command line</a>
       <ol>
         <li><a href="#build">Building scripts</a></li>
+        <li><a href="#run">Running without a script</a></li>
         <li><a href="#running">Running scripts</a></li>
         <li><a href="#optimizer">The optimizer</a></li>
       </ol>
@@ -210,6 +211,8 @@ fig	2
 pear	1</span></code></pre></li>
 </ol>
 <p>The output columns are separated by a tab. <code>top.sh</code> is an ordinary script: copy it anywhere that has bash and the GNU tools, and it runs without PipeSynth.</p>
+
+<p>While you change the program, <code>./pipesynth run top.ps &lt; fruit.txt</code> compiles and runs it in one step.</p>
 
 <div class="tip"><p>To try the same program in the workbench, run <code>./pipesynth workbench top.ps</code>, open the address it prints, paste the fruit into <strong>Sample input</strong> and click any arrow in the graph. See <a href="#workbench">The workbench</a>.</p></div>
 
@@ -457,6 +460,12 @@ sorted
 ./pipesynth ops                           <span class="c"># list functions and their parameters</span></code></pre>
 <p>Add <code>-tools DIR</code> when the program uses <a href="#tools">custom tools</a>. <code>build</code> also reads <a href="#json">JSON graphs</a>.</p>
 
+<h3 id="run">Running without a script</h3>
+<p>While you are still writing a program, <code>run</code> compiles it and runs it in one step, leaving no script behind:</p>
+<pre><code>./pipesynth run top.ps &lt; fruit.txt
+./pipesynth run -tools tools visits.ps    <span class="c"># custom tools are found without being on PATH</span></code></pre>
+<p>It behaves as the script would: the same input, output and exit status. It takes <code>-mode</code> as <code>build</code> does.</p>
+
 <h3 id="running">Running scripts</h3>
 <p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments. Its exit status says whether it worked:</p>
 <table>
@@ -508,9 +517,10 @@ sorted
 </ol>
 
 <h3>Using one</h3>
-<pre><code>./pipesynth build -tools tools -o visits.sh visits.ps
+<pre><code>./pipesynth run -tools tools visits.ps                <span class="c"># try it</span>
+./pipesynth build -tools tools -o visits.sh visits.ps <span class="c"># or write the script</span>
 PATH="$PWD/tools/shout:$PATH" ./visits.sh</code></pre>
-<p>Scripts find custom tools on <code>PATH</code>. To avoid that, pack the script and its tools into a <a href="#bundles">bundle</a>. Use <code>-tools</code> with <code>build</code>, <code>bench</code> and <code>ops</code> too; the workbench and <code>gaps</code> use <code>tools</code> unless told otherwise.</p>
+<p>Scripts find custom tools on <code>PATH</code>. To avoid that, pack the script and its tools into a <a href="#bundles">bundle</a>. Use <code>-tools</code> with <code>build</code>, <code>run</code>, <code>bench</code> and <code>ops</code> too; the workbench and <code>gaps</code> use <code>tools</code> unless told otherwise.</p>
 
 <!-- ============================================================ -->
 <h2 id="bundles">Bundles</h2>
@@ -609,6 +619,7 @@ client.close();</code></pre>
 <table>
   <tr><th>Command</th><th>Does</th><th>Options</th></tr>
   <tr><td><code>pipesynth build PROGRAM</code></td><td>Compiles a program or JSON graph into a bash script.</td><td><code>-o FILE</code> write to a file instead of standard output<br><code>-mode M</code> fastest, smallest or none<br><code>-explain</code> list the optimizer's changes<br><code>-bundle FILE.tar.gz</code> write a bundle<br><code>-tools DIR</code> custom tools</td></tr>
+  <tr><td><code>pipesynth run PROGRAM</code></td><td>Compiles a program or JSON graph and runs it at once, without writing a script.</td><td><code>-mode M</code> fastest, smallest or none<br><code>-tools DIR</code> custom tools, found without being on <code>PATH</code></td></tr>
   <tr><td><code>pipesynth bench PROGRAM</code></td><td>Compares the optimized and unoptimized scripts on real data.</td><td><code>-stdin FILE</code> standard input<br><code>-runs N</code> runs of each (default 3)<br><code>-mode M</code><br><code>-force</code> allow tee, parallel, exec and custom tools<br><code>-tools DIR</code></td></tr>
   <tr><td><code>pipesynth gaps PROGRAM</code></td><td>Starts the custom tools a program lacks.</td><td><code>-lang c|python</code> (default c)<br><code>-tools DIR</code> (default tools)</td></tr>
   <tr><td><code>pipesynth ops</code></td><td>Lists the functions and their parameters.</td><td><code>-tools DIR</code></td></tr>

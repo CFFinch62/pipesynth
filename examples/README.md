@@ -19,11 +19,15 @@ The programs name their files without a folder, so run them from `data/`:
 ```sh
 go build -o pipesynth ./cmd/pipesynth      # in the top folder, unless you have a released pipesynth
 cd examples/data
+../../pipesynth run ../common_words.ps
+```
+
+To keep the script instead, write it with `build`, outside `data/` so that `duplicate_files` does not list it:
+
+```sh
 ../../pipesynth build -o /tmp/words.sh ../common_words.ps
 /tmp/words.sh
 ```
-
-The script is written outside `data/` so that `duplicate_files` does not list it.
 
 ## Open one in the workbench
 

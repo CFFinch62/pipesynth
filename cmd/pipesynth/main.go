@@ -22,6 +22,7 @@ import (
 const usage = `usage:
   pipesynth build [-o script.sh] [options] pipeline.ps   compile a pipeline
   pipesynth build -bundle app.tar.gz pipeline.ps         pack it with its custom tools
+  pipesynth run [options] pipeline.ps                    compile it and run it at once
   pipesynth bench [options] pipeline.ps                  compare it with its unoptimized form
   pipesynth gaps [options] pipeline.ps                   start the tools a pipeline lacks
   pipesynth ops [-tools dir]                             list the available functions
@@ -29,7 +30,7 @@ const usage = `usage:
   pipesynth guide [-o guide.html]                        write the user guide, to open in a browser
   pipesynth version                                      print the version
 
-build and bench also accept a pipeline graph in a file ending in .json. -tools
+build, run and bench also accept a pipeline graph in a file ending in .json. -tools
 names a directory of custom tools; gaps writes new ones there (default "tools").
 "pipesynth build -h" and so on list the options.
 `
@@ -39,6 +40,10 @@ var version = "dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
+		var status exitError
+		if errors.As(err, &status) {
+			os.Exit(int(status))
+		}
 		fmt.Fprintln(os.Stderr, "pipesynth:", err)
 		os.Exit(1)
 	}
@@ -56,6 +61,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "build":
 		return build(reg, args[1:])
+	case "run":
+		return runProgram(reg, args[1:])
 	case "bench":
 		return bench(reg, args[1:])
 	case "gaps":
