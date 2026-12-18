@@ -148,7 +148,7 @@ func TestBundleRunsAnywhere(t *testing.T) {
 func TestBundleWithoutTools(t *testing.T) {
 	home := t.TempDir()
 	info := unpack(t, compile(t, "bin", `stdin() | sort() | emit("out file")`), home)
-	want := &Info{Format: 1, Name: "bin", Entry: "run.sh", Stdin: true, Files: []string{}, Output: "out file",
+	want := &Info{Format: 1, Name: "bin", Entry: "run.sh", Stdin: true, Files: []string{}, ArgNames: []string{}, Output: "out file",
 		Requires: []string{"bash", "cat", "mktemp", "rm", "sort"}, Tools: []Tool{}}
 	if !reflect.DeepEqual(info, want) {
 		t.Errorf("got %+v", info)
@@ -270,8 +270,8 @@ func TestBundleIsReproducible(t *testing.T) {
 
 func TestBundleTakesArguments(t *testing.T) {
 	home := t.TempDir()
-	info := unpack(t, compile(t, "app", `arg(1) | sort() | take(1)`), home)
-	if info.Args != 1 || len(info.Files) != 0 {
+	info := unpack(t, compile(t, "app", `arg(1, name="in") | sort() | take(1)`), home)
+	if info.Args != 1 || len(info.Files) != 0 || !reflect.DeepEqual(info.ArgNames, []string{"in"}) {
 		t.Errorf("%+v", info)
 	}
 	if err := os.WriteFile(filepath.Join(home, "-in"), []byte("b\na\n"), 0o644); err != nil {

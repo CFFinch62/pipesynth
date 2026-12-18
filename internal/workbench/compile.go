@@ -45,19 +45,20 @@ type diagnostic struct {
 }
 
 type compiled struct {
-	OK      bool         `json:"ok"`
-	Nodes   []node       `json:"nodes"`
-	Root    string       `json:"root"`
-	Output  string       `json:"output"` // a file name, or "" for standard output
-	Errors  []diagnostic `json:"errors"`
-	Streams []string     `json:"streams"` // the streams the program defines
-	Script  string       `json:"script"`  // optimized, as export writes it
-	Changes []string     `json:"changes"` // what the optimizer did
-	Gaps    []gapInfo    `json:"gaps"`    // functions no tool provides; the graph has placeholders for them
-	Args    int          `json:"args"`    // files the script takes as arguments, which arg sources read
-	graph   *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
-	reg     *registry.Registry
-	gapOps  map[string]bool
+	OK       bool         `json:"ok"`
+	Nodes    []node       `json:"nodes"`
+	Root     string       `json:"root"`
+	Output   string       `json:"output"` // a file name, or "" for standard output
+	Errors   []diagnostic `json:"errors"`
+	Streams  []string     `json:"streams"`   // the streams the program defines
+	Script   string       `json:"script"`    // optimized, as export writes it
+	Changes  []string     `json:"changes"`   // what the optimizer did
+	Gaps     []gapInfo    `json:"gaps"`      // functions no tool provides; the graph has placeholders for them
+	Args     int          `json:"args"`      // files the script takes as arguments, which arg sources read
+	ArgNames []string     `json:"arg_names"` // what the program calls each, or ""
+	graph    *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
+	reg      *registry.Registry
+	gapOps   map[string]bool
 }
 
 // gapInfo is what the Gap Builder shows before a tool exists.
@@ -87,7 +88,7 @@ func (s *Server) compile(req *request) (any, error) {
 // graph, compiled with a placeholder for each of them, so the page can show
 // where the gaps are and probe the pipes that lead to them.
 func (s *Server) compileSource(src string, optimize bool) *compiled {
-	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
+	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}, ArgNames: []string{}, Gaps: []gapInfo{}, gapOps: map[string]bool{}}
 	name := s.programName()
 	reg := s.registry()
 	g, pos, err := dsl.CompileWithPositions(name, src, reg)
@@ -121,7 +122,7 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 	} else {
 		c.OK = true
 	}
-	c.graph, c.reg, c.Root, c.Output, c.Args = g, reg, g.Root.ID, g.Output, g.Args()
+	c.graph, c.reg, c.Root, c.Output, c.Args, c.ArgNames = g, reg, g.Root.ID, g.Output, g.Args(), g.ArgNames()
 	streams, args := dsl.Outline(src, pos)
 	c.Streams = append(c.Streams, streams...)
 	for _, n := range g.Nodes {

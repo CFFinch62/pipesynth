@@ -189,6 +189,27 @@ func TestArgs(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "3 arguments, but nothing reads arg(2)") {
 		t.Errorf("gap: %v", err)
 	}
+	// Names: one per argument, given at any of its uses.
+	named := func(id string, i int, name string) string {
+		return fmt.Sprintf(`{"id":%q,"op":"SourceArg","params":{"index":%d,"name":%q}}`, id, i, name)
+	}
+	const zip = `,{"id":"r","op":"ZipStreams","inputs":["x","y"]}`
+	g, err = build(t, arg("x", 1)+`,`+named("y", 1, "log")+zip)
+	if err != nil || !reflect.DeepEqual(g.ArgNames(), []string{"log"}) {
+		t.Errorf("names: %v %q", err, g.ArgNames())
+	}
+	if cut, err := g.Upto("x", reg); err != nil || !reflect.DeepEqual(cut.ArgNames(), []string{"log"}) {
+		t.Errorf("names of a part: %v", err)
+	}
+	for nodes, want := range map[string]string{
+		named("x", 1, "a") + `,` + named("y", 1, "b") + zip:  `arg(1) is called "b" here and "a" elsewhere`,
+		named("x", 1, "a") + `,` + named("y", 2, "a") + zip:  `arg(1) and arg(2) are both called "a"`,
+		named("x", 1, "2x") + `,` + named("y", 2, "a") + zip: `the name "2x" must be`,
+	} {
+		if _, err := build(t, nodes); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q, got %v", want, err)
+		}
+	}
 	if _, err := build(t, arg("r", 0)); err == nil || !strings.Contains(err.Error(), "at least 1") {
 		t.Errorf("arg(0): %v", err)
 	}

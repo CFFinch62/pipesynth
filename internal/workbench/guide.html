@@ -242,6 +242,7 @@ arg(1) | tr("A-Z", "a-z") | extract(/[a-z]+/) | sort() | count_adjacent()
 ./words.sh essay.txt
 ./words.sh ~/notes/draft.txt</code></pre>
 <p>A program that reads <code>arg(1)</code> and <code>arg(2)</code> becomes a script that takes exactly two files; run with a different number, it prints how to call it and exits with status 2. Every argument up to the highest must be read somewhere, and one may be read more than once. <code>arg</code> takes the same options as <code>file</code>, such as <code>sorted=true</code>.</p>
+<p>Give an argument a name to make the script say what it wants: with <code>arg(1, name="text")</code>, a script run without its file prints <code>usage: words.sh TEXT</code> where it would have printed <code>usage: words.sh FILE1</code>. The workbench shows the name beside the argument's box.</p>
 
 <p>Layout is up to you. A statement continues onto the next line when a line ends with <code>|</code> or the next one starts with it, and line breaks inside parentheses and brackets are ignored. Everything after <code>#</code> on a line is a comment. These two programs are the same:</p>
 <pre><code>stdin() | sort() | take(3)

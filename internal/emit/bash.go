@@ -189,8 +189,11 @@ func readArgs(g *dag.Graph) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nif [ \"$#\" -ne %d ]; then\n  echo \"usage: ${0##*/}", n)
-	for i := 1; i <= n; i++ {
-		fmt.Fprintf(&b, " FILE%d", i)
+	for i, name := range g.ArgNames() {
+		if name == "" {
+			name = fmt.Sprintf("file%d", i+1)
+		}
+		b.WriteString(" " + strings.ToUpper(name))
 	}
 	b.WriteString("\" >&2\n  exit 2\nfi\n")
 	for i := 1; i <= n; i++ {

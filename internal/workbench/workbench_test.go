@@ -595,10 +595,10 @@ func TestProbeWithArgs(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "-one"), []byte("b\na\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "two"), []byte("z\n"), 0o644)
 	s := newServer(t, "")
-	src := "stream other = arg(2) | sort()\narg(1) | sort() | zip(other)\n"
+	src := "stream other = arg(2, name=\"more\") | sort()\narg(1) | sort() | zip(other)\n"
 	var c compiled
 	call(t, s, "compile", request{Source: src}, &c)
-	if !c.OK || c.Args != 2 {
+	if !c.OK || c.Args != 2 || !reflect.DeepEqual(c.ArgNames, []string{"", "more"}) {
 		t.Fatalf("%d arguments, %v", c.Args, c.Errors)
 	}
 

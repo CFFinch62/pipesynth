@@ -226,6 +226,7 @@ button:disabled { opacity: .5; cursor: default; }
 .args .hint { margin: 0; font-size: 12.5px; color: var(--muted); }
 .arg-file { display: flex; align-items: center; gap: 8px; }
 .arg-file label { font: 12px var(--mono); color: var(--muted); min-width: 52px; }
+.arg-file .arg-name { margin-left: 6px; color: var(--text); }
 .arg-file input {
   flex: 1;
   padding: 5px 8px;

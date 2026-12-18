@@ -1108,7 +1108,9 @@ function argFiles() {
 
 function renderArgs() {
   const n = state.good?.args || 0;
-  if (ui.args.childElementCount === n + (n ? 1 : 0)) return; // keep the box being typed in
+  const names = (state.good?.arg_names || []).join("\n");
+  if (ui.args.childElementCount === n + (n ? 1 : 0) && ui.args.dataset.names === names) return; // keep the box being typed in
+  ui.args.dataset.names = names;
   ui.args.hidden = n === 0;
   ui.args.replaceChildren();
   if (!n) return;
@@ -1122,7 +1124,7 @@ function renderArgs() {
       try { localStorage.setItem(argsKey(), JSON.stringify(state.argFiles)); } catch { /* storage full or off */ }
       reprobe();
     });
-    ui.args.append(el("div", { class: "arg-file" }, el("label", { for: id }, `arg(${i + 1})`), input));
+    ui.args.append(el("div", { class: "arg-file" }, el("label", { for: id }, `arg(${i + 1})`, state.good.arg_names[i] ? el("span", { class: "arg-name" }, state.good.arg_names[i]) : null), input));
   }
 }
 

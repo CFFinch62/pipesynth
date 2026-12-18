@@ -9,7 +9,7 @@ if [ -n "$(trap -p PIPE)" ] && [ -f "${BASH_SOURCE[0]:-}" ]; then
 fi
 
 if [ "$#" -ne 1 ]; then
-  echo "usage: ${0##*/} FILE1" >&2
+  echo "usage: ${0##*/} TEXT" >&2
   exit 2
 fi
 arg1=${1}; [[ $arg1 != -* ]] || arg1=./$arg1

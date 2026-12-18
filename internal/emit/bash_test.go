@@ -428,6 +428,11 @@ func TestArguments(t *testing.T) {
 			t.Errorf("%d argument(s): exit %d, stdout %q, stderr %q", len(args), code, out, errOut)
 		}
 	}
+	// The usage line uses the names the program gives its arguments.
+	named := compileNodes(t, `{"id":"a","op":"SourceArg","params":{"index":1,"name":"text"}},{"id":"b","op":"SourceArg","params":{"index":2}},{"id":"r","op":"ZipStreams","inputs":["a","b"]}`)
+	if _, errOut, code := run(t, named, "", nil); code != 2 || errOut != "usage: script.sh TEXT FILE2\n" {
+		t.Errorf("named: exit %d, stderr %q", code, errOut)
+	}
 	// A file that is the whole pipeline, and one that does not exist.
 	whole := compileNodes(t, `{"id":"r","op":"SourceArg","params":{"index":1}}`)
 	wantOKArgs := func(script, want string, args ...string) {

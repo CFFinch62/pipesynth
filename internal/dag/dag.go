@@ -22,9 +22,9 @@ type File struct {
 	Mode   string     `json:"mode,omitempty"`   // one of Modes; the first if empty
 	Nodes  []FileNode `json:"nodes"`
 
-	// Args is set in a part cut from a larger graph: the number of arguments
-	// the whole program takes, which the part must take too.
-	Args int `json:"-"`
+	// Args is set in a part cut from a larger graph: the arguments the whole
+	// program takes, which the part must take too.
+	Args []string `json:"-"`
 }
 
 // Modes lists the optimization modes. "none" compiles a program as written.
@@ -46,7 +46,7 @@ type Graph struct {
 	Mode   string  // one of Modes
 	Nodes  []*Node // topological order, inputs before consumers
 
-	args int
+	args []string
 }
 
 // NodeError is a problem with one node.
@@ -233,14 +233,33 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 	for _, n := range g.Nodes[reachable:] {
 		failNode(n.ID, "output is never used by root %q", f.Root)
 	}
-	if g.args = f.Args; g.args == 0 {
-		n, used := argsOf(g.Nodes[:reachable])
-		for i := 1; i <= n; i++ {
-			if !used[i] {
-				fail("the script would take %d arguments, but nothing reads arg(%d)", n, i)
+	if g.args = f.Args; g.args == nil {
+		g.args = make([]string, highestArg(g.Nodes[:reachable]))
+		used := make([]bool, len(g.args))
+		for _, n := range g.Nodes[:reachable] {
+			if n.Manifest.Op != "SourceArg" {
+				continue
+			}
+			i := n.Params["index"].(int) - 1
+			used[i] = true
+			name, _ := n.Params["name"].(string)
+			switch {
+			case name == "":
+			case !validArgName.MatchString(name):
+				failNode(n.ID, "the name %q must be letters, digits and '_', starting with a letter", name)
+			case g.args[i] != "" && g.args[i] != name:
+				failNode(n.ID, "arg(%d) is called %q here and %q elsewhere", i+1, name, g.args[i])
+			default:
+				g.args[i] = name
 			}
 		}
-		g.args = n
+		for i, name := range g.args {
+			if !used[i] {
+				fail("the script would take %d arguments, but nothing reads arg(%d)", len(g.args), i+1)
+			} else if j := slices.Index(g.args, name); name != "" && j < i {
+				fail("arg(%d) and arg(%d) are both called %q", j+1, i+1, name)
+			}
+		}
 	}
 	stdin := ""
 	a := adapter{reg: reg, taken: nodes, made: map[*Node]*Node{}}
@@ -263,22 +282,27 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 	return g, errors.Join(errs...)
 }
 
-// argsOf returns the highest argument that nodes read, and the set they read.
-func argsOf(nodes []*Node) (int, map[int]bool) {
-	highest, used := 0, map[int]bool{}
+var validArgName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+
+// highestArg returns the highest argument that nodes read.
+func highestArg(nodes []*Node) int {
+	highest := 0
 	for _, n := range nodes {
 		if n.Manifest.Op == "SourceArg" {
 			i, _ := n.Params["index"].(int)
-			used[i] = true
 			highest = max(highest, i)
 		}
 	}
-	return highest, used
+	return highest
 }
 
 // Args is the number of arguments the compiled script takes: the files that
 // arg sources read.
-func (g *Graph) Args() int { return g.args }
+func (g *Graph) Args() int { return len(g.args) }
+
+// ArgNames returns the name the program gives each argument, or "" for one it
+// does not name.
+func (g *Graph) ArgNames() []string { return slices.Clone(g.args) }
 
 // Upto returns the part of the graph that node id depends on, with that node as
 // the root and the output on stdout. Running it shows what flows out of the node.
