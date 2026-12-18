@@ -32,7 +32,7 @@ func bench(reg *registry.Registry, args []string) error {
 	mode := fs.String("mode", "", "optimize for fastest or smallest, overriding the program")
 	tools := fs.String("tools", "", "directory of custom tools")
 	force := fs.Bool("force", false, "run programs that may have side effects")
-	path, err := parseArgs(fs, args)
+	path, files, err := parseRunArgs(fs, args)
 	if err != nil {
 		return err
 	}
@@ -54,6 +54,9 @@ func bench(reg *registry.Registry, args []string) error {
 		if op == "SourceStdin" && *stdin == "" {
 			return errors.New("the program reads standard input; name a file with -stdin")
 		}
+	}
+	if err := checkArgs(path, g.Args(), files); err != nil {
+		return err
 	}
 	g.Output = "" // compare the output instead of writing the file
 	better, notes, err := opt.Optimize(g, reg)
@@ -82,7 +85,7 @@ func bench(reg *registry.Registry, args []string) error {
 	// Alternate the versions so that caching and other load affect both.
 	for run := 0; run < *runs; run++ {
 		for i := range scripts {
-			if err := measure(scripts[i], *stdin, &res[i]); err != nil {
+			if err := measure(scripts[i], files, *stdin, &res[i]); err != nil {
 				return fmt.Errorf("%s version: %w", [2]string{"original", "optimized"}[i], err)
 			}
 		}
@@ -106,8 +109,8 @@ func bench(reg *registry.Registry, args []string) error {
 	return nil
 }
 
-func measure(script, stdin string, r *result) error {
-	cmd := exec.Command(script)
+func measure(script string, files []string, stdin string, r *result) error {
+	cmd := exec.Command(script, files...)
 	if stdin != "" {
 		f, err := os.Open(stdin)
 		if err != nil {
@@ -146,7 +149,7 @@ func measure(script, stdin string, r *result) error {
 func stages(g *dag.Graph) int {
 	n := 0
 	for _, node := range g.Nodes {
-		if op := node.Manifest.Op; op != "SourceFile" && op != "SourceStdin" {
+		if op := node.Manifest.Op; op != "SourceFile" && op != "SourceArg" && op != "SourceStdin" {
 			n++
 		}
 	}

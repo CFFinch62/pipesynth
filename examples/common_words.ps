@@ -1,6 +1,7 @@
-# The ten most common words in essay.txt, with how often each occurs.
+# The ten most common words in a text, with how often each occurs.
+# The script takes the text's file as its argument: common_words.sh essay.txt
 
-file("essay.txt")
+arg(1)
   | tr("A-Z", "a-z")
   | extract(/[a-z]+/)
   | sort()

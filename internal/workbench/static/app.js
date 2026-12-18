@@ -7,7 +7,7 @@ const SINK = "\u0000output"; // id of the drawn output, which no node can have
 
 const ui = {
   source: $("source"), highlight: $("highlight"), gutter: $("gutter"), complete: $("complete"),
-  problems: $("problems"), sample: $("sample"), sampleSize: $("sample-size"), sampleFile: $("sample-file"),
+  problems: $("problems"), args: $("args"), sample: $("sample"), sampleSize: $("sample-size"), sampleFile: $("sample-file"),
   graph: $("graph"), svg: $("svg"), inspector: $("inspector"), inspectTitle: $("inspect-title"),
   status: $("status"), fileName: $("file-name"), dirty: $("dirty"),
 };
@@ -21,6 +21,7 @@ const state = {
   goodSource: "",       // the source of that result; probes run it
   layout: null,
   selected: null,       // {from, to} of the selected pipe
+  argFiles: [],         // example files for arg(1), arg(2), ..., as typed
   probes: new Map(),    // node id -> probe result for the current source and sample
   generation: 0,        // changes with the source or sample, so late answers are dropped
   compileSeq: 0,
@@ -292,6 +293,7 @@ async function compile() {
     }
     ui.status.title = result.changes.join("\n");
     ui.graph.classList.remove("stale");
+    renderArgs();
     renderGraph();
     reselect();
   } else {
@@ -478,7 +480,7 @@ async function probe(nodeId) {
   if (pipeFrom(nodeId)) renderInspector({ loading: true });
   let result;
   try {
-    result = await api("probe", { source: state.goodSource, node: nodeId, sample: ui.sample.value });
+    result = await api("probe", { source: state.goodSource, node: nodeId, sample: ui.sample.value, args: argFiles() });
   } catch (err) {
     result = { node: nodeId, records: [], count: 0, bytes: 0, elapsed_ms: 0, exit_code: -1, error: err.message, taps: [], delimiter: "newline" };
   }
@@ -1093,6 +1095,37 @@ async function probeAll() {
   }
 }
 
+// ---------- files for arg() ----------
+
+// A program that reads arg(1) and so on becomes a script that takes files as
+// arguments. The workbench needs example files to show what flows through it.
+const argsKey = () => "pipesynth.args:" + (state.path || "untitled");
+
+function argFiles() {
+  const n = state.good?.args || 0;
+  return Array.from({ length: n }, (_, i) => state.argFiles[i] || "");
+}
+
+function renderArgs() {
+  const n = state.good?.args || 0;
+  if (ui.args.childElementCount === n + (n ? 1 : 0)) return; // keep the box being typed in
+  ui.args.hidden = n === 0;
+  ui.args.replaceChildren();
+  if (!n) return;
+  ui.args.append(el("p", { class: "hint" }, "The script will take these files as arguments. Name example files to try it on; paths are relative to the folder the workbench started in."));
+  for (let i = 0; i < n; i++) {
+    const id = "arg-file-" + (i + 1);
+    const input = el("input", { id, spellcheck: "false", autocomplete: "off", placeholder: "a file name" });
+    input.value = state.argFiles[i] || "";
+    input.addEventListener("input", () => {
+      state.argFiles[i] = input.value;
+      try { localStorage.setItem(argsKey(), JSON.stringify(state.argFiles)); } catch { /* storage full or off */ }
+      reprobe();
+    });
+    ui.args.append(el("div", { class: "arg-file" }, el("label", { for: id }, `arg(${i + 1})`), input));
+  }
+}
+
 // ---------- sample ----------
 
 const sampleKey = () => "pipesynth.sample:" + (state.path || "untitled");
@@ -1202,7 +1235,11 @@ async function start() {
   state.saved = s.exists ? s.source : "";
   ui.source.value = s.exists ? s.source : STARTER;
   let sample = null;
-  try { sample = localStorage.getItem(sampleKey()); } catch { /* storage off */ }
+  try {
+    sample = localStorage.getItem(sampleKey());
+    const files = JSON.parse(localStorage.getItem(argsKey()) || "[]");
+    if (Array.isArray(files)) state.argFiles = files.map(String);
+  } catch { /* storage off, or not what this page stored */ }
   ui.sample.value = sample ?? "pear\napple\nfig\napple\nbanana\nfig\ncherry\n";
   sampleChanged();
   updateDirty();

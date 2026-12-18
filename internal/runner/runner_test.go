@@ -208,3 +208,20 @@ func TestStop(t *testing.T) {
 		t.Errorf("stage still running after the stop: pid %s", left)
 	}
 }
+
+func TestArgs(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-data"), "b\na\n", 0o644)
+	// A program that takes files cannot be opened: nothing would name them.
+	prog := write(t, filepath.Join(dir, "p.ps"), "arg(1) | sort()", 0o644)
+	if _, err := Open(prog); err == nil || !strings.Contains(err.Error(), "arg()") {
+		t.Errorf("Open: %v", err)
+	}
+	// A script made some other way is given them through Args.
+	script := write(t, filepath.Join(dir, "s.sh"), "#!/bin/bash\nprintf '%s\\n' \"$#\" \"$@\"\n", 0o755)
+	p := open(t, script)
+	p.Args = []string{"-data", "two words"}
+	if out, r := p.Buffer(nil); r.Err != nil || string(out) != "2\n-data\ntwo words\n" {
+		t.Errorf("%q %+v", out, r)
+	}
+}

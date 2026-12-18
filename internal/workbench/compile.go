@@ -54,6 +54,7 @@ type compiled struct {
 	Script  string       `json:"script"`  // optimized, as export writes it
 	Changes []string     `json:"changes"` // what the optimizer did
 	Gaps    []gapInfo    `json:"gaps"`    // functions no tool provides; the graph has placeholders for them
+	Args    int          `json:"args"`    // files the script takes as arguments, which arg sources read
 	graph   *dag.Graph   // as written, which probes run; set when OK or when the only errors are gaps
 	reg     *registry.Registry
 	gapOps  map[string]bool
@@ -120,7 +121,7 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 	} else {
 		c.OK = true
 	}
-	c.graph, c.reg, c.Root, c.Output = g, reg, g.Root.ID, g.Output
+	c.graph, c.reg, c.Root, c.Output, c.Args = g, reg, g.Root.ID, g.Output, g.Args()
 	streams, args := dsl.Outline(src, pos)
 	c.Streams = append(c.Streams, streams...)
 	for _, n := range g.Nodes {
@@ -285,6 +286,15 @@ func (s *Server) probe(req *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Every argument is needed, even for a part that reads only some.
+	if len(req.Args) != cut.Args() {
+		return nil, fmt.Errorf("the program reads %d file argument(s) with arg(), and %d came with the request", cut.Args(), len(req.Args))
+	}
+	for _, n := range cut.Nodes {
+		if i, ok := n.Params["index"].(int); ok && n.Manifest.Op == "SourceArg" && req.Args[i-1] == "" {
+			return nil, fmt.Errorf("name the file that arg(%d) reads, in the box under the program", i)
+		}
+	}
 	var path []string // directories of the custom tools the probe runs
 	for _, n := range cut.Nodes {
 		m := n.Manifest
@@ -327,6 +337,7 @@ func (s *Server) probe(req *request) (any, error) {
 		return nil, err
 	}
 	defer p.Close()
+	p.Args = req.Args
 	if len(path) > 0 {
 		if old := os.Getenv("PATH"); old != "" { // an empty entry would mean the current directory
 			path = append(path, old)

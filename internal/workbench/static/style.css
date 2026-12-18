@@ -222,6 +222,22 @@ button:disabled { opacity: .5; cursor: default; }
 .problems li:hover { background: var(--error-soft); }
 .problems .pos { font-family: var(--mono); font-size: 12px; margin-right: 8px; color: var(--muted); }
 
+.args { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px; }
+.args .hint { margin: 0; font-size: 12.5px; color: var(--muted); }
+.arg-file { display: flex; align-items: center; gap: 8px; }
+.arg-file label { font: 12px var(--mono); color: var(--muted); min-width: 52px; }
+.arg-file input {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: 13px var(--mono);
+  outline: none;
+}
+.arg-file input:focus { border-color: var(--accent); }
+
 .sample-head .file-button { margin-left: auto; }
 .sample {
   flex: 1;

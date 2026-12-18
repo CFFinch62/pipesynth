@@ -33,6 +33,10 @@ type Pipeline struct {
 	script string
 	temp   bool
 
+	// Args are the files that the script's arg sources read. Set them before
+	// a run.
+	Args []string
+
 	// Env holds NAME=value settings added to the environment the script
 	// inherits, such as a PATH that finds custom tools. Set it before a run.
 	Env []string
@@ -74,6 +78,9 @@ func Open(path string) (*Pipeline, error) {
 	g, err := program.Load(reg, path, "")
 	if err != nil {
 		return nil, err
+	}
+	if g.Args() > 0 {
+		return nil, fmt.Errorf("%s reads file arguments with arg(), which a pipeline opened this way is not given; name the files in the program", path)
 	}
 	if g, _, err = opt.Optimize(g, reg); err != nil {
 		return nil, err
@@ -271,7 +278,7 @@ func (t *target) discard() {
 }
 
 func (p *Pipeline) run(ctx context.Context, in io.Reader, out io.Writer) Result {
-	cmd := exec.CommandContext(ctx, p.script)
+	cmd := exec.CommandContext(ctx, p.script, p.Args...)
 	if len(p.Env) > 0 {
 		cmd.Env = append(os.Environ(), p.Env...) // later settings win
 	}

@@ -16,6 +16,9 @@ import (
 	"pipesynth/internal/registry"
 )
 
+// arguments are the files to name when running an example that reads arg().
+var arguments = map[string][]string{"common_words": {"essay.txt"}}
+
 func TestExamplesRun(t *testing.T) {
 	programs, _ := filepath.Glob("*.ps")
 	if len(programs) == 0 {
@@ -50,7 +53,10 @@ func TestExamplesRun(t *testing.T) {
 					if err := os.WriteFile(script, []byte(emit.Bash(g).Text), 0o755); err != nil {
 						t.Fatal(err)
 					}
-					cmd := exec.Command(script)
+					if len(arguments[name]) != g.Args() {
+						t.Fatalf("takes %d argument(s); list them in arguments", g.Args())
+					}
+					cmd := exec.Command(script, arguments[name]...)
 					cmd.Dir = data
 					var out, errOut bytes.Buffer
 					cmd.Stdout, cmd.Stderr = &out, &errOut

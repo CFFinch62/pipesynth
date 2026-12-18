@@ -258,7 +258,7 @@ func bufferSort(e *editor, n *dag.Node) string {
 	}
 	// Source files and shared streams are read from disk, where sort can see
 	// the size for itself.
-	if in := n.Inputs[0]; is(in, "SourceFile") || in.Consumers > 1 {
+	if in := n.Inputs[0]; is(in, "SourceFile") || is(in, "SourceArg") || in.Consumers > 1 {
 		return ""
 	}
 	e.node(n.ID).Params["buffer"] = sortBuffer

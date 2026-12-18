@@ -267,3 +267,19 @@ func TestBundleIsReproducible(t *testing.T) {
 		t.Error("two builds of the same program differ")
 	}
 }
+
+func TestBundleTakesArguments(t *testing.T) {
+	home := t.TempDir()
+	info := unpack(t, compile(t, "app", `arg(1) | sort() | take(1)`), home)
+	if info.Args != 1 || len(info.Files) != 0 {
+		t.Errorf("%+v", info)
+	}
+	if err := os.WriteFile(filepath.Join(home, "-in"), []byte("b\na\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("./app/run.sh", "-in")
+	cmd.Dir = home
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "a\n" {
+		t.Errorf("%v %q", err, out)
+	}
+}

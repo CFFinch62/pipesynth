@@ -158,3 +158,38 @@ func TestBuildOrdersNodesAndTracksSort(t *testing.T) {
 		t.Errorf("filter output is %s", got)
 	}
 }
+
+func TestArgs(t *testing.T) {
+	reg, err := registry.Core()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arg := func(id string, i int) string {
+		return fmt.Sprintf(`{"id":%q,"op":"SourceArg","params":{"index":%d}}`, id, i)
+	}
+	g, err := build(t, arg("x", 2)+`,`+arg("y", 1)+`,`+arg("again", 2)+`,
+		{"id":"z","op":"ZipStreams","inputs":["x","again"]},{"id":"r","op":"ZipStreams","inputs":["z","y"]}`)
+	if err != nil || g.Args() != 2 {
+		t.Fatalf("%v, %d arguments", err, g.Args())
+	}
+	// A part still takes every argument of the whole, as does a rebuilt graph.
+	cut, err := g.Upto("x", reg)
+	if err != nil || cut.Args() != 2 || len(cut.Nodes) != 1 {
+		t.Errorf("part: %v, %+v", err, cut)
+	}
+	if again, err := Build(cut.File(), reg); err != nil || again.Args() != 2 {
+		t.Errorf("rebuilt part: %v", err)
+	}
+	if g, err := build(t, a+`,{"id":"r","op":"Sort","inputs":["a"]}`); err != nil || g.Args() != 0 {
+		t.Errorf("no arguments: %v", err)
+	}
+
+	// An argument that nothing reads would have to be given all the same.
+	_, err = build(t, arg("x", 3)+`,`+arg("y", 1)+`,{"id":"r","op":"ZipStreams","inputs":["x","y"]}`)
+	if err == nil || !strings.Contains(err.Error(), "3 arguments, but nothing reads arg(2)") {
+		t.Errorf("gap: %v", err)
+	}
+	if _, err := build(t, arg("r", 0)); err == nil || !strings.Contains(err.Error(), "at least 1") {
+		t.Errorf("arg(0): %v", err)
+	}
+}

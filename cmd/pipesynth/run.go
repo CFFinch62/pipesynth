@@ -31,7 +31,7 @@ func runProgram(reg *registry.Registry, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	mode := fs.String("mode", "", "fastest, smallest or none, overriding the program")
 	tools := fs.String("tools", "", "directory of custom tools; they are found without being on PATH")
-	path, err := parseArgs(fs, args)
+	path, files, err := parseRunArgs(fs, args)
 	if err != nil {
 		return err
 	}
@@ -40,6 +40,9 @@ func runProgram(reg *registry.Registry, args []string) error {
 	}
 	g, err := program.Load(reg, path, *mode)
 	if err != nil {
+		return err
+	}
+	if err := checkArgs(path, g.Args(), files); err != nil {
 		return err
 	}
 	if g, _, err = opt.Optimize(g, reg); err != nil {
@@ -55,7 +58,7 @@ func runProgram(reg *registry.Registry, args []string) error {
 	if err := os.WriteFile(script, []byte(emit.Bash(g).Text), 0o700); err != nil {
 		return err
 	}
-	cmd := exec.Command(script)
+	cmd := exec.Command(script, files...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	var dirs []string
 	for _, n := range g.Nodes {

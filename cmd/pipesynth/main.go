@@ -22,8 +22,8 @@ import (
 const usage = `usage:
   pipesynth build [-o script.sh] [options] pipeline.ps   compile a pipeline
   pipesynth build -bundle app.tar.gz pipeline.ps         pack it with its custom tools
-  pipesynth run [options] pipeline.ps                    compile it and run it at once
-  pipesynth bench [options] pipeline.ps                  compare it with its unoptimized form
+  pipesynth run [options] pipeline.ps [file...]          compile it and run it at once
+  pipesynth bench [options] pipeline.ps [file...]        compare it with its unoptimized form
   pipesynth gaps [options] pipeline.ps                   start the tools a pipeline lacks
   pipesynth ops [-tools dir]                             list the available functions
   pipesynth workbench [options] [pipeline.ps]            edit and inspect a pipeline in a browser
@@ -32,6 +32,7 @@ const usage = `usage:
 
 build, run and bench also accept a pipeline graph in a file ending in .json. -tools
 names a directory of custom tools; gaps writes new ones there (default "tools").
+The files after a pipeline are the ones its arg() sources read.
 "pipesynth build -h" and so on list the options.
 `
 
@@ -121,6 +122,42 @@ func parseArgs(fs *flag.FlagSet, args []string) (string, error) {
 		return "", fmt.Errorf("%s takes one pipeline file, got %d\n%s", fs.Name(), len(files), usage)
 	}
 	return files[0], nil
+}
+
+// parseRunArgs parses a command that runs a program: the first word that is
+// not an option is the pipeline file, and the rest are the files its arg()
+// sources read. Words after "--" are all files, even if they start with "-".
+func parseRunArgs(fs *flag.FlagSet, args []string) (string, []string, error) {
+	var words []string
+	rest := args
+	for len(rest) > 0 {
+		fs.Parse(rest) // exits on errors
+		if fs.NArg() == 0 {
+			break
+		}
+		if n := len(rest) - fs.NArg(); n > 0 && rest[n-1] == "--" {
+			words = append(words, fs.Args()...)
+			break
+		}
+		words = append(words, fs.Arg(0))
+		rest = fs.Args()[1:]
+	}
+	if len(words) == 0 {
+		return "", nil, fmt.Errorf("%s takes a pipeline file\n%s", fs.Name(), usage)
+	}
+	return words[0], words[1:], nil
+}
+
+// checkArgs reports a wrong number of file arguments in the terms of the
+// program, before anything runs.
+func checkArgs(path string, want int, files []string) error {
+	if len(files) == want {
+		return nil
+	}
+	if want == 0 {
+		return fmt.Errorf("%s takes no file arguments, got %d", path, len(files))
+	}
+	return fmt.Errorf("%s reads %d file argument(s) with arg(), got %d", path, want, len(files))
 }
 
 func addTools(reg *registry.Registry, dir string) error {

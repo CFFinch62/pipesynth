@@ -28,6 +28,30 @@
       ]
     },
     {
+      "id": "coreutils.cat.arg",
+      "binary": "cat",
+      "package": "coreutils",
+      "category": "ingest",
+      "algebraic_op": "SourceArg",
+      "dsl_name": "arg",
+      "description": "Read the file named by an argument of the script: arg(1) reads the first. Set sorted (and sorted_col) only if the file is already in LC_ALL=C order.",
+      "params": [
+        {"name": "index", "type": "int", "required": true, "min": 1},
+        {"name": "delimiter", "type": "enum", "default": "newline", "enum": ["newline", "tab", "null", "raw_bytes"]},
+        {"name": "sorted", "type": "bool", "default": false},
+        {"name": "sorted_col", "type": "column"}
+      ],
+      "io_contract": {
+        "inputs": [],
+        "output_delimiter": "from_param",
+        "output_order": "asserted",
+        "stateless_row": false
+      },
+      "complexity": {"time": "O(N)", "memory": "O(1)", "spawn_cost_weight": 1},
+      "ok_exit_codes": [0],
+      "argv": []
+    },
+    {
       "id": "coreutils.cat.stdin",
       "binary": "cat",
       "package": "coreutils",

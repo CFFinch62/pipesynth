@@ -2,7 +2,7 @@
   "name": "common_words",
   "root": "top",
   "nodes": [
-    {"id": "text", "op": "SourceFile", "params": {"path": "essay.txt"}},
+    {"id": "text", "op": "SourceArg", "params": {"index": 1}},
     {"id": "lower", "op": "CharMap", "inputs": ["text"], "params": {"set1": "A-Z", "set2": "a-z"}},
     {"id": "words", "op": "ExtractMatches", "inputs": ["lower"], "params": {"pattern": "[a-z]+"}},
     {"id": "grouped", "op": "Sort", "inputs": ["words"]},

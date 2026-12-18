@@ -68,6 +68,7 @@ func script(g *dag.Graph, extraDeps []string, bundled bool) Script {
 			b.WriteString(findHere)
 		}
 	}
+	b.WriteString(readArgs(g))
 	if e.allow {
 		b.WriteString(allowFunc)
 	}
@@ -163,7 +164,40 @@ type job struct {
 
 // shared reports whether a node's output is stored in a file. Re-reading a
 // source file is cheaper than copying it, so those are never stored.
-func shared(n *dag.Node) bool { return n.Consumers > 1 && n.Manifest.Op != "SourceFile" }
+func shared(n *dag.Node) bool { return n.Consumers > 1 && filePath(n) == "" }
+
+// filePath returns the shell word for the file a node reads, or "" if the node
+// is not a file. A file the program names is quoted; one named by an argument
+// of the script is the variable that readArgs set.
+func filePath(n *dag.Node) string {
+	switch n.Manifest.Op {
+	case "SourceFile":
+		return shell.Quote(n.Params["path"].(string))
+	case "SourceArg":
+		return fmt.Sprintf(`"$arg%d"`, n.Params["index"].(int))
+	}
+	return ""
+}
+
+// readArgs is the part of a script that takes its arguments, if the graph
+// reads any. A name that starts with "-" gets "./" in front, as the compiler
+// does for names in the program, so no tool reads it as an option.
+func readArgs(g *dag.Graph) string {
+	n := g.Args()
+	if n == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nif [ \"$#\" -ne %d ]; then\n  echo \"usage: ${0##*/}", n)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, " FILE%d", i)
+	}
+	b.WriteString("\" >&2\n  exit 2\nfi\n")
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "arg%d=${%d}; [[ $arg%d != -* ]] || arg%d=./$arg%d\n", i, i, i, i, i)
+	}
+	return b.String()
+}
 
 func tmpPath(n *dag.Node) string { return `"$tmp/` + n.ID + `"` }
 
@@ -228,8 +262,8 @@ func (e *emitter) pipeline(n *dag.Node, background bool, jobs *[]job) string {
 				inputs[spec.Name] = e.streamArg(cur.Inputs[i], jobs)
 			}
 		}
-		if op == "SourceFile" { // only reached when a file is the whole pipeline
-			stages = append(stages, e.command(cur, []string{"cat"})+" < "+shell.Quote(cur.Params["path"].(string)))
+		if path := filePath(cur); path != "" { // only reached when a file is the whole pipeline
+			stages = append(stages, e.command(cur, []string{"cat"})+" < "+path)
 			break
 		}
 		text := e.command(cur, cur.Manifest.Command(cur.Params, inputs))
@@ -245,8 +279,8 @@ func (e *emitter) pipeline(n *dag.Node, background bool, jobs *[]job) string {
 		if in := cur.Inputs[0]; shared(in) {
 			stages = append(stages, text+" < "+tmpPath(in))
 			break
-		} else if in.Manifest.Op == "SourceFile" {
-			stages = append(stages, text+" < "+shell.Quote(in.Params["path"].(string)))
+		} else if path := filePath(in); path != "" {
+			stages = append(stages, text+" < "+path)
 			break
 		} else if in.Manifest.Op == "SourceStdin" {
 			stages = append(stages, text+e.stdin(background))
@@ -267,11 +301,11 @@ func (e *emitter) stdin(background bool) string {
 }
 
 func (e *emitter) streamArg(in *dag.Node, jobs *[]job) string {
-	switch {
-	case shared(in):
+	if shared(in) {
 		return tmpPath(in)
-	case in.Manifest.Op == "SourceFile":
-		return shell.Quote(in.Params["path"].(string))
+	}
+	if path := filePath(in); path != "" {
+		return path
 	}
 	*jobs = append(*jobs, job{node: in})
 	e.usesTmp = true

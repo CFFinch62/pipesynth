@@ -133,6 +133,7 @@ type request struct {
 	Source string   `json:"source"`
 	Node   string   `json:"node"`
 	Sample string   `json:"sample"`
+	Args   []string `json:"args"` // files for the program's arg sources
 	Path   string   `json:"path"`
 	Edit   dsl.Edit `json:"edit"`
 	Name   string   `json:"name"` // a function, for the Gap Builder

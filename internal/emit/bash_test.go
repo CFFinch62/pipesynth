@@ -54,7 +54,7 @@ func example(t *testing.T, name string) string {
 
 // run executes a script in a directory holding the given files. It also fails
 // the test if the script hangs or leaves processes or temporary files behind.
-func run(t *testing.T, script, stdin string, in files) (stdout, stderr string, code int) {
+func run(t *testing.T, script, stdin string, in files, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	dir, tmp := t.TempDir(), t.TempDir()
 	for name, content := range in {
@@ -72,7 +72,7 @@ func run(t *testing.T, script, stdin string, in files) (stdout, stderr string, c
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, scriptPath)
+	cmd := exec.CommandContext(ctx, scriptPath, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 	cmd.Stdin = strings.NewReader(stdin)
@@ -219,7 +219,7 @@ func TestEveryOperator(t *testing.T) {
 		{"ParallelMap", `{"id":"in","op":"SourceStdin","params":{"delimiter":"null"}},{"id":"p","op":"ParallelMap","inputs":["in"],"params":{"command":["printf","<%s>\\n"],"workers":2}},{"id":"r","op":"Sort","inputs":["p"]}`, "b c\x00a\x00", "<a>\n<b c>\n"},
 		{"HashFiles", `{"id":"w","op":"WalkDirectory","params":{"root":".","glob":"s"}},{"id":"r","op":"HashFiles","inputs":["w"],"params":{"workers":1}}`, "", fmt.Sprintf("%x  ./s\n", sha256.Sum256([]byte("b\nd\n")))},
 	}
-	tested := map[string]bool{}
+	tested := map[string]bool{"SourceArg": true} // TestArguments runs it
 	for _, c := range cases {
 		tested[c.op] = true
 		t.Run(c.op, func(t *testing.T) {
@@ -393,4 +393,66 @@ func TestNoInjection(t *testing.T) {
 			t.Errorf("exit %d, stdout %q, stderr %q\n%s", code, out, errOut, script)
 		}
 	}
+}
+
+// A script takes the files that arg sources read as its arguments.
+func TestArguments(t *testing.T) {
+	// One argument is read twice, by redirection and as a tool's own argument;
+	// the other is a set that grep reads by name.
+	script := compileNodes(t, `{"id":"a","op":"SourceArg","params":{"index":1}},{"id":"b","op":"SourceArg","params":{"index":2}},
+		{"id":"f","op":"FilterBySet","inputs":["a","b"]},{"id":"n","op":"CountRecords","inputs":["a"]},
+		{"id":"r","op":"ZipStreams","inputs":["f","n"]}`)
+	odd := files{"-f 1": "b\na\nb\n", "it's $(id)": "b\n", "sub/plain": "a\nc\n"}
+	for _, c := range []struct{ first, second, want string }{
+		{"-f 1", "it's $(id)", "b\t3\nb\t\n"}, // a leading "-" is a name, not an option
+		{"./-f 1", "sub/plain", "a\t3\n"},
+		{"sub/plain", "-f 1", "a\t2\n"},
+	} {
+		out, errOut, code := run(t, script, "", odd, c.first, c.second)
+		if code != 0 || out != c.want || errOut != "" {
+			t.Errorf("%q %q: exit %d, got %q, want %q, stderr %s\n%s", c.first, c.second, code, out, c.want, errOut, script)
+		}
+	}
+
+	// paste takes the file as a word of its own, where "-" would mean stdin.
+	zip := compileNodes(t, `{"id":"a","op":"SourceArg","params":{"index":1}},{"id":"b","op":"SourceArg","params":{"index":2}},{"id":"r","op":"ZipStreams","inputs":["a","b"]}`)
+	if out, errOut, code := run(t, zip, "", odd, "it's $(id)", "-f 1"); code != 0 || out != "b\tb\n\ta\n\tb\n" || errOut != "" {
+		t.Errorf("zip: exit %d, got %q, stderr %s\n%s", code, out, errOut, zip)
+	}
+
+	// The wrong number of arguments is refused before anything runs.
+	tap := compileNodes(t, `{"id":"a","op":"SourceArg","params":{"index":1}},{"id":"r","op":"TapStream","inputs":["a"],"params":{"tap_path":"copy"}}`)
+	for _, args := range [][]string{nil, {"x", "x"}} {
+		out, errOut, code := run(t, tap+"ls\n", "", files{"x": "1\n"}, args...)
+		if code != 2 || out != "" || errOut != "usage: script.sh FILE1\n" {
+			t.Errorf("%d argument(s): exit %d, stdout %q, stderr %q", len(args), code, out, errOut)
+		}
+	}
+	// A file that is the whole pipeline, and one that does not exist.
+	whole := compileNodes(t, `{"id":"r","op":"SourceArg","params":{"index":1}}`)
+	wantOKArgs := func(script, want string, args ...string) {
+		t.Helper()
+		if out, errOut, code := run(t, script, "", odd, args...); code != 0 || out != want || errOut != "" {
+			t.Errorf("exit %d, got %q, want %q, stderr %s\n%s", code, out, want, errOut, script)
+		}
+	}
+	wantOKArgs(whole, "b\n", "it's $(id)")
+	if out, errOut, code := run(t, whole, "", odd, "missing"); code == 0 || out != "" || !strings.Contains(errOut, "missing") {
+		t.Errorf("missing file: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	// More than nine arguments.
+	nodes := `{"id":"a1","op":"SourceArg","params":{"index":1}}`
+	last, args, want := "a1", []string{"sub/plain"}, "a"
+	for i := 2; i <= 11; i++ {
+		nodes += fmt.Sprintf(`,{"id":"a%d","op":"SourceArg","params":{"index":%d}},{"id":"z%d","op":"ZipStreams","inputs":["%s","a%d"]}`, i, i, i, last, i)
+		last = fmt.Sprintf("z%d", i)
+		if i == 10 {
+			args, want = append(args, "it's $(id)"), want+"\tb"
+		} else {
+			args, want = append(args, "sub/plain"), want+"\ta"
+		}
+	}
+	nodes += fmt.Sprintf(`,{"id":"r","op":"TakeFirst","inputs":["%s"],"params":{"count":1}}`, last)
+	wantOKArgs(compileNodes(t, nodes), want+"\n", args...)
 }

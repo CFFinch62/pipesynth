@@ -83,6 +83,22 @@ func TestRun(t *testing.T) {
 		t.Errorf("bad: %q %q %d", out, errOut, code)
 	}
 
+	// Files for arg() follow the program; after "--" a name may start with "-".
+	write("-two", "b\nz\n", 0o644)
+	both := write("both.ps", "stream other = arg(2) | sort()\narg(1) | sort() | intersect(other)\n", 0o644)
+	if out, errOut, code := run("", both, "data.txt", "-mode", "none", "--", "-two"); out != "" || errOut != "" || code != 0 {
+		t.Errorf("no lines in common: %q %q %d", out, errOut, code)
+	}
+	write("three", "y\nb\n", 0o644)
+	if out, _, code := run("", "-mode", "none", both, "data.txt", "three"); out != "y\n" || code != 0 {
+		t.Errorf("one line in common: %q %d", out, code)
+	}
+	for _, args := range [][]string{{both, "data.txt"}, {sorted, "data.txt"}} {
+		if out, errOut, code := run("", args...); out != "" || code != 1 || !strings.Contains(errOut, "file argument") {
+			t.Errorf("%v: %q %q %d", args, out, errOut, code)
+		}
+	}
+
 	// A custom tool is found although its directory is not on PATH.
 	write("tools/shout/ps_shout", "#!/bin/sh\ntr a-z A-Z\n", 0o755)
 	write("tools/shout/manifest.json", `{"version": "2.0.0", "manifests": [{

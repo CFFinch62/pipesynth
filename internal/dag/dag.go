@@ -21,6 +21,10 @@ type File struct {
 	Output string     `json:"output,omitempty"` // file to write; stdout if empty
 	Mode   string     `json:"mode,omitempty"`   // one of Modes; the first if empty
 	Nodes  []FileNode `json:"nodes"`
+
+	// Args is set in a part cut from a larger graph: the number of arguments
+	// the whole program takes, which the part must take too.
+	Args int `json:"-"`
 }
 
 // Modes lists the optimization modes. "none" compiles a program as written.
@@ -41,6 +45,8 @@ type Graph struct {
 	Output string  // file to write; stdout if empty
 	Mode   string  // one of Modes
 	Nodes  []*Node // topological order, inputs before consumers
+
+	args int
 }
 
 // NodeError is a problem with one node.
@@ -227,6 +233,15 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 	for _, n := range g.Nodes[reachable:] {
 		failNode(n.ID, "output is never used by root %q", f.Root)
 	}
+	if g.args = f.Args; g.args == 0 {
+		n, used := argsOf(g.Nodes[:reachable])
+		for i := 1; i <= n; i++ {
+			if !used[i] {
+				fail("the script would take %d arguments, but nothing reads arg(%d)", n, i)
+			}
+		}
+		g.args = n
+	}
 	stdin := ""
 	a := adapter{reg: reg, taken: nodes, made: map[*Node]*Node{}}
 	ordered := g.Nodes
@@ -247,6 +262,23 @@ func Build(f File, reg *registry.Registry) (*Graph, error) {
 	}
 	return g, errors.Join(errs...)
 }
+
+// argsOf returns the highest argument that nodes read, and the set they read.
+func argsOf(nodes []*Node) (int, map[int]bool) {
+	highest, used := 0, map[int]bool{}
+	for _, n := range nodes {
+		if n.Manifest.Op == "SourceArg" {
+			i, _ := n.Params["index"].(int)
+			used[i] = true
+			highest = max(highest, i)
+		}
+	}
+	return highest, used
+}
+
+// Args is the number of arguments the compiled script takes: the files that
+// arg sources read.
+func (g *Graph) Args() int { return g.args }
 
 // Upto returns the part of the graph that node id depends on, with that node as
 // the root and the output on stdout. Running it shows what flows out of the node.
@@ -286,7 +318,7 @@ func (g *Graph) Upto(id string, reg *registry.Registry) (*Graph, error) {
 // File returns the graph in the form that Build accepts. Building it again gives
 // an equal graph.
 func (g *Graph) File() File {
-	f := File{Name: g.Name, Root: g.Root.ID, Output: g.Output, Mode: g.Mode}
+	f := File{Name: g.Name, Root: g.Root.ID, Output: g.Output, Mode: g.Mode, Args: g.args}
 	for _, n := range g.Nodes {
 		fn := FileNode{ID: n.ID, Op: n.Manifest.Op, Params: map[string]any{}}
 		for _, in := range n.Inputs {

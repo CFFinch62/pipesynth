@@ -589,3 +589,33 @@ func TestGuide(t *testing.T) {
 		t.Errorf("custom tool missing from the guide (tools in %s)", dir)
 	}
 }
+
+func TestProbeWithArgs(t *testing.T) {
+	dir := chdir(t)
+	os.WriteFile(filepath.Join(dir, "-one"), []byte("b\na\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "two"), []byte("z\n"), 0o644)
+	s := newServer(t, "")
+	src := "stream other = arg(2) | sort()\narg(1) | sort() | zip(other)\n"
+	var c compiled
+	call(t, s, "compile", request{Source: src}, &c)
+	if !c.OK || c.Args != 2 {
+		t.Fatalf("%d arguments, %v", c.Args, c.Errors)
+	}
+
+	var p probed
+	call(t, s, "probe", request{Source: src, Node: c.Root, Args: []string{"-one", "two"}}, &p)
+	if p.Error != "" || p.Count != 2 || p.Records[0].Text != "a\tz" {
+		t.Errorf("root: %+v", p)
+	}
+	// A part that reads only the second file needs no name for the first.
+	call(t, s, "probe", request{Source: src, Node: "other", Args: []string{"", "two"}}, &p)
+	if p.Error != "" || p.Count != 1 || p.Records[0].Text != "z" {
+		t.Errorf("other: %+v", p)
+	}
+	for _, args := range [][]string{nil, {"-one"}, {"-one", ""}} {
+		var e struct{ Error string }
+		if code := call(t, s, "probe", request{Source: src, Node: c.Root, Args: args}, &e); code != http.StatusUnprocessableEntity || !strings.Contains(e.Error, "arg(") {
+			t.Errorf("%q: %d %q", args, code, e.Error)
+		}
+	}
+}

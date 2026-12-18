@@ -8,6 +8,12 @@ if [ -n "$(trap -p PIPE)" ] && [ -f "${BASH_SOURCE[0]:-}" ]; then
   exec env --default-signal=PIPE bash -- "${BASH_SOURCE[0]}" "$@"
 fi
 
+if [ "$#" -ne 1 ]; then
+  echo "usage: ${0##*/} FILE1" >&2
+  exit 2
+fi
+arg1=${1}; [[ $arg1 != -* ]] || arg1=./$arg1
+
 # allow CODES CMD...: run CMD, treating the comma-separated exit codes as success
 allow() {
   local ok=$1 rc=0
@@ -17,4 +23,4 @@ allow() {
   return "$rc"
 }
 
-allow 141 tr -- A-Z a-z < essay.txt | allow 1,141 grep -aoE -e '[a-z]+' | allow 141 sort | allow 141 awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | allow 141 sort -n -r -t $'\t' -k 2,2 | head -n 10
+allow 141 tr -- A-Z a-z < "$arg1" | allow 1,141 grep -aoE -e '[a-z]+' | allow 141 sort | allow 141 awk '{ s = $0 "" } NR > 1 && s != p { print p "\t" n; n = 0 } { p = s; n++ } END { if (NR) print p "\t" n }' | allow 141 sort -n -r -t $'\t' -k 2,2 | head -n 10

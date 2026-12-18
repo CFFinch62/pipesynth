@@ -228,9 +228,20 @@ pear	1</span></code></pre></li>
   <tr><th>Source</th><th>Reads</th></tr>
   <tr><td><code>stdin()</code></td><td>The script's standard input.</td></tr>
   <tr><td><code>file("data.tsv")</code></td><td>A file. Relative paths are relative to the folder the script runs in.</td></tr>
+  <tr><td><code>arg(1)</code></td><td>The file named by the script's first argument; <code>arg(2)</code> reads the second, and so on. See <a href="#args">Files as arguments</a>.</td></tr>
   <tr><td><code>dir("photos", glob="*.jpg")</code></td><td>The paths of regular files below a folder.</td></tr>
   <tr><td><code>exec("git log --format=%an")</code></td><td>The output of a shell command. The command is code: never build it from untrusted text.</td></tr>
 </table>
+
+<h4 id="args">Files as arguments</h4>
+<p><code>file("today.log")</code> fixes the file's name in the script. To choose the file each time the script runs, read it with <code>arg</code> instead:</p>
+<pre><code><span class="c"># words.ps: the most common words in a text</span>
+arg(1) | tr("A-Z", "a-z") | extract(/[a-z]+/) | sort() | count_adjacent()
+  | sort(col=2, numeric=true, desc=true) | take(10)</code></pre>
+<pre><code>./pipesynth build -o words.sh words.ps
+./words.sh essay.txt
+./words.sh ~/notes/draft.txt</code></pre>
+<p>A program that reads <code>arg(1)</code> and <code>arg(2)</code> becomes a script that takes exactly two files; run with a different number, it prints how to call it and exits with status 2. Every argument up to the highest must be read somewhere, and one may be read more than once. <code>arg</code> takes the same options as <code>file</code>, such as <code>sorted=true</code>.</p>
 
 <p>Layout is up to you. A statement continues onto the next line when a line ends with <code>|</code> or the next one starts with it, and line breaks inside parentheses and brackets are ignored. Everything after <code>#</code> on a line is a comment. These two programs are the same:</p>
 <pre><code>stdin() | sort() | take(3)
@@ -357,6 +368,7 @@ fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacen
   <li><strong>Program</strong>, top left: the text of the program.</li>
   <li><strong>Problems</strong>, below it: errors, with their line and column. Click one to go to it.</li>
   <li><strong>Sample input</strong>, bottom left: the text that <code>stdin()</code> reads when you look at a pipe. <strong>Load file…</strong> fills it from a file of up to 16 MiB. The browser remembers the sample for each program.</li>
+  <li><strong>Files for <code>arg()</code></strong>: if the program reads <a href="#args">files as arguments</a>, a box for each appears under the program. Name an example file in each, relative to the folder the workbench started in, so that pipes have data to show. A pipe that does not depend on a file works without its name.</li>
   <li><strong>Graph</strong>, top right: the program's stages, from the sources at the top to the output at the bottom.</li>
   <li><strong>Inspector</strong>, bottom right: whatever you click in the graph: a pipe's data, a stage's settings, or a tool's code.</li>
 </ul>
@@ -463,14 +475,16 @@ sorted
 <h3 id="run">Running without a script</h3>
 <p>While you are still writing a program, <code>run</code> compiles it and runs it in one step, leaving no script behind:</p>
 <pre><code>./pipesynth run top.ps &lt; fruit.txt
+./pipesynth run words.ps essay.txt        <span class="c"># files for arg(1), arg(2), ... follow the program</span>
 ./pipesynth run -tools tools visits.ps    <span class="c"># custom tools are found without being on PATH</span></code></pre>
-<p>It behaves as the script would: the same input, output and exit status. It takes <code>-mode</code> as <code>build</code> does.</p>
+<p>It behaves as the script would: the same input, output and exit status. It takes <code>-mode</code> as <code>build</code> does. If a file's name starts with <code>-</code>, put <code>--</code> before the files.</p>
 
 <h3 id="running">Running scripts</h3>
-<p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments. Its exit status says whether it worked:</p>
+<p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments, unless the program reads <a href="#args">files as arguments</a> with <code>arg()</code>. Its exit status says whether it worked:</p>
 <table>
   <tr><th>Exit status</th><th>Meaning</th></tr>
   <tr><td>0</td><td>Every stage succeeded.</td></tr>
+  <tr><td>2</td><td>The script takes files as arguments and was given the wrong number. It says how to call it.</td></tr>
   <tr><td>127</td><td>A tool the script needs is not installed. The script checks before starting and lists the missing ones.</td></tr>
   <tr><td>Anything else</td><td>A stage failed, for example because an input file is missing. Its error message is on standard error.</td></tr>
 </table>
@@ -491,7 +505,7 @@ sorted
   <tr><td><code>smallest</code></td><td>Everything except the extra sort memory, for machines where memory is tight.</td></tr>
   <tr><td><code>none</code></td><td>Nothing: the script runs the stages exactly as written.</td></tr>
 </table>
-<p>To see the difference on your own data, run <code>./pipesynth bench top.ps</code> in the folder with the data; a program that reads standard input needs <code>-stdin FILE</code>. It runs both versions several times, compares time, memory and script size, and fails if their outputs differ. It compares the output instead of writing <code>emit</code>'s file. Because it runs the program repeatedly, a program with <code>tee</code>, <code>parallel</code>, <code>exec</code> or a custom tool only runs with <code>-force</code>.</p>
+<p>To see the difference on your own data, run <code>./pipesynth bench top.ps</code> in the folder with the data; a program that reads standard input needs <code>-stdin FILE</code>, and one that reads <code>arg()</code> takes its files after the program. It runs both versions several times, compares time, memory and script size, and fails if their outputs differ. It compares the output instead of writing <code>emit</code>'s file. Because it runs the program repeatedly, a program with <code>tee</code>, <code>parallel</code>, <code>exec</code> or a custom tool only runs with <code>-force</code>.</p>
 
 <!-- ============================================================ -->
 <h2 id="tools">Custom tools</h2>
@@ -529,13 +543,13 @@ PATH="$PWD/tools/shout:$PATH" ./visits.sh</code></pre>
 tar -xzf visits.tar.gz &amp;&amp; ./visits/run.sh</code></pre>
 <ul>
   <li><code>run.sh</code> is the script. It runs the tools from the bundle's <code>bin/</code> folder by their full path, so <code>PATH</code> does not matter, and the folder can be moved.</li>
-  <li><code>bundle.json</code> describes it for other programs: what it reads, where its output goes, the system tools it needs, and a checksum for each custom tool.</li>
+  <li><code>bundle.json</code> describes it for other programs: what it reads, how many files it takes as arguments, where its output goes, the system tools it needs, and a checksum for each custom tool.</li>
 </ul>
 <p>The target still needs bash and the GNU tools; <code>run.sh</code> names any that are missing before it starts. Building fails if a custom tool has not been compiled, and warns if one needs shared libraries; compile C tools with <code>-static</code> if the target machine may differ.</p>
 
 <!-- ============================================================ -->
 <h2 id="hosts">Calling from other programs</h2>
-<p>Programs in other languages can run pipelines directly, passing data in memory. Both ways below accept a <code>.ps</code> program, a <code>.json</code> graph, or a compiled script such as a bundle's <code>run.sh</code>. Each run still starts bash and the pipeline's tools, which takes a few milliseconds for a small pipeline.</p>
+<p>Programs in other languages can run pipelines directly, passing data in memory. Both ways below accept a <code>.ps</code> program, a <code>.json</code> graph, or a compiled script such as a bundle's <code>run.sh</code>. Each run still starts bash and the pipeline's tools, which takes a few milliseconds for a small pipeline. A program that reads <a href="#args">files as arguments</a> cannot be opened this way; name its files with <code>file()</code>.</p>
 
 <h3>Python, through the C library</h3>
 <pre><code>go build -buildmode=c-shared -o libpipesynth.so ./cmd/libpipesynth</code></pre>
@@ -619,8 +633,8 @@ client.close();</code></pre>
 <table>
   <tr><th>Command</th><th>Does</th><th>Options</th></tr>
   <tr><td><code>pipesynth build PROGRAM</code></td><td>Compiles a program or JSON graph into a bash script.</td><td><code>-o FILE</code> write to a file instead of standard output<br><code>-mode M</code> fastest, smallest or none<br><code>-explain</code> list the optimizer's changes<br><code>-bundle FILE.tar.gz</code> write a bundle<br><code>-tools DIR</code> custom tools</td></tr>
-  <tr><td><code>pipesynth run PROGRAM</code></td><td>Compiles a program or JSON graph and runs it at once, without writing a script.</td><td><code>-mode M</code> fastest, smallest or none<br><code>-tools DIR</code> custom tools, found without being on <code>PATH</code></td></tr>
-  <tr><td><code>pipesynth bench PROGRAM</code></td><td>Compares the optimized and unoptimized scripts on real data.</td><td><code>-stdin FILE</code> standard input<br><code>-runs N</code> runs of each (default 3)<br><code>-mode M</code><br><code>-force</code> allow tee, parallel, exec and custom tools<br><code>-tools DIR</code></td></tr>
+  <tr><td><code>pipesynth run PROGRAM [FILE...]</code></td><td>Compiles a program or JSON graph and runs it at once, without writing a script.</td><td><code>-mode M</code> fastest, smallest or none<br><code>-tools DIR</code> custom tools, found without being on <code>PATH</code></td></tr>
+  <tr><td><code>pipesynth bench PROGRAM [FILE...]</code></td><td>Compares the optimized and unoptimized scripts on real data.</td><td><code>-stdin FILE</code> standard input<br><code>-runs N</code> runs of each (default 3)<br><code>-mode M</code><br><code>-force</code> allow tee, parallel, exec and custom tools<br><code>-tools DIR</code></td></tr>
   <tr><td><code>pipesynth gaps PROGRAM</code></td><td>Starts the custom tools a program lacks.</td><td><code>-lang c|python</code> (default c)<br><code>-tools DIR</code> (default tools)</td></tr>
   <tr><td><code>pipesynth ops</code></td><td>Lists the functions and their parameters.</td><td><code>-tools DIR</code></td></tr>
   <tr><td><code>pipesynth workbench [PROGRAM]</code></td><td>Starts the workbench.</td><td><code>-addr HOST:PORT</code> (default 127.0.0.1:0, a free port)<br><code>-tools DIR</code> (default tools)<br><code>-timeout D</code> (default 10s)</td></tr>
