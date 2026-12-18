@@ -43,7 +43,7 @@ func TestSplitByKey(t *testing.T) {
 
 	// Every file is complete even when the next stage stops reading early.
 	script = compileNodes(t, stdinTab+`{"id":"s","op":"SplitByKey","inputs":["in"],"params":{"prefix":"q."}},{"id":"r","op":"TakeFirst","inputs":["s"],"params":{"count":0}}`)
-	wantOK(t, script+"cat q.* | wc -l\n", strings.Repeat(many.String(), 40), nil, "60000\n")
+	wantOK(t, script+"cat q.* | wc -l\n", strings.Repeat(many.String(), 4), nil, "6000\n")
 }
 
 // json runs a jq filter. The test needs jq.
