@@ -61,6 +61,38 @@ func TestApply(t *testing.T) {
 		{"delete after a stream name", "stream s = stdin()\ns | sort() | take(1)\n",
 			Edit{Op: "delete", Node: "sort"},
 			"s | take(1)"},
+		{"insert a stage that reads another stream", editable,
+			Edit{Op: "insert", Node: "group_sum", To: "take", Fn: "zip", Streams: []string{"users"}},
+			"  | group_sum(key_cols=\"1,2\", val_col=3)   # per user\n  | zip(users)\n  | take(10)"},
+		{"insert with a new stream", "# Known names.\nstdin()\n  | sort()\n  | take(5)\n",
+			Edit{Op: "insert", Node: "sort", To: "take", Fn: "filter_by_set", Streams: []string{"names"},
+				NewStreams: []NewStream{{Name: "names", Fn: "file", Params: map[string]any{"path": "names.txt"}}}},
+			"# Known names.\nstream names = file(path=\"names.txt\")\n\nstdin()\n  | sort()\n  | filter_by_set(names)\n  | take(5)"},
+		{"a new stream goes after the others", editable,
+			Edit{Op: "insert", Node: "take", Fn: "zip", Streams: []string{"extra"},
+				NewStreams: []NewStream{{Name: "extra", Fn: "stdin"}}},
+			"stream tx    = file(\"tx.tsv\")    | sort(col=1)\nstream extra = stdin()\n\njoin(users, tx)"},
+		{"branch a pipeline", "stdin()\n  | sort()   # all\n  | uniq()\n  | emit(stdout)\n",
+			Edit{Op: "branch", Node: "sort", Name: "sorted"},
+			"stream sorted = stdin()\n  | sort()   # all\n\nsorted\n  | uniq()\n  | emit(stdout)"},
+		{"branch a line", "stdin() | sort() | uniq() # done\n",
+			Edit{Op: "branch", Node: "sort", Name: "sorted"},
+			"stream sorted = stdin() | sort()\nsorted | uniq() # done"},
+		{"branch inside a stream", editable,
+			Edit{Op: "branch", Node: "users_file", Name: "raw"},
+			"stream raw = file(\"users.tsv\")\nstream users = raw | sort(col=1)   # by id"},
+		{"branch where a line ends with a pipe", "stdin() | # all of it\n  sort()\n",
+			Edit{Op: "branch", Node: "stdin", Name: "input"},
+			"stream input = stdin() # all of it\n\ninput |\n  sort()"},
+		{"branch before emit", "stdin()\n  | sort()\n  | emit(stdout)\n",
+			Edit{Op: "branch", Node: "sort", Name: "sorted"},
+			"stream sorted = stdin()\n  | sort()\n\nsorted\n  | emit(stdout)"},
+		{"branch at the output", "stdin() | sort()\n",
+			Edit{Op: "branch", Node: "sort", Name: "sorted"},
+			"stream sorted = stdin() | sort()\n\nsorted"},
+		{"delete a stage that reads another stream", "stream s = stdin()\nfile(\"a\") | filter_by_set(s) | zip(s) | take(1)\n",
+			Edit{Op: "delete", Node: "filter_by_set"},
+			"file(\"a\") | zip(s) | take(1)"},
 	} {
 		got, err := Apply("t.ps", c.src, reg, c.edit)
 		if err != nil {
@@ -91,8 +123,23 @@ func TestApplyRefuses(t *testing.T) {
 		{"unknown parameter", editable, Edit{Op: "set", Node: "take", Params: map[string]any{"n": "1"}}, "take has no parameter n"},
 		{"wrong number of streams", editable, Edit{Op: "set", Node: "join", Streams: []string{"tx"}}, "takes 2 stream arguments"},
 		{"delete a source", editable, Edit{Op: "delete", Node: "users_file"}, "starts a pipeline"},
-		{"delete a join", editable, Edit{Op: "delete", Node: "join"}, "reads 2 streams"},
-		{"insert a join", editable, Edit{Op: "insert", Node: "take", Fn: "join"}, "only functions that read one stream"},
+		{"delete a join", editable, Edit{Op: "delete", Node: "join"}, "starts its line"},
+		{"delete the last reader of a stream", "stream s = stdin()\nfile(\"a\") | filter_by_set(s)\n", Edit{Op: "delete", Node: "filter_by_set"}, "stream s is never used"},
+		{"insert a join without its stream", editable, Edit{Op: "insert", Node: "take", Fn: "join"}, "reads the pipe and 1 more stream(s), not 0"},
+		{"insert a source", editable, Edit{Op: "insert", Node: "take", Fn: "file"}, "starts a pipeline"},
+		{"new stream not read", editable, Edit{Op: "insert", Node: "take", Fn: "zip", Streams: []string{"users"},
+			NewStreams: []NewStream{{Name: "x", Fn: "stdin"}}}, "x is not read by zip"},
+		{"new stream without a source", editable, Edit{Op: "insert", Node: "take", Fn: "zip", Streams: []string{"x"},
+			NewStreams: []NewStream{{Name: "x", Fn: "sort"}}}, "starts with a source"},
+		{"new stream named twice", editable, Edit{Op: "insert", Node: "take", Fn: "zip", Streams: []string{"x"},
+			NewStreams: []NewStream{{Name: "x", Fn: "stdin"}, {Name: "x", Fn: "stdin"}}}, "two new streams are called x"},
+		{"stream defined later", "stream a = stdin() | take(1)\nstream s = file(\"x\")\nzip(a, s)\n",
+			Edit{Op: "insert", Node: "a", To: "zip", Fn: "zip", Streams: []string{"s"}}, "not defined yet"},
+		{"branch to a used name", editable, Edit{Op: "branch", Node: "group_sum", Name: "users"}, "already defined on line 2"},
+		{"branch to a function's name", editable, Edit{Op: "branch", Node: "group_sum", Name: "sort"}, "sort is a function"},
+		{"branch to a bad name", editable, Edit{Op: "branch", Node: "group_sum", Name: "2x"}, "cannot name a stream"},
+		{"branch to a reserved name", editable, Edit{Op: "branch", Node: "group_sum", Name: "emit"}, "reserved"},
+		{"branch a stream's end", editable, Edit{Op: "branch", Node: "users", Name: "u"}, "already the stream users"},
 		{"insert without a required value", editable, Edit{Op: "insert", Node: "take", Fn: "match"}, "would not compile"},
 		{"bad number", editable, Edit{Op: "set", Node: "take", Params: map[string]any{"count": "1e3"}}, "count: must be a number"},
 	} {
@@ -225,7 +272,40 @@ func TestApplyEverywhere(t *testing.T) {
 		if _, err := Apply("t.ps", src, reg, Edit{Op: "insert", Node: g.Root.ID, Fn: "match", Params: map[string]any{"pattern": "x"}}); err != nil {
 			t.Errorf("%s: insert before the output: %v", file, err)
 		}
+		// Naming a pipe changes no data.
+		for _, n := range g.Nodes {
+			if _, ok := pos[n.ID]; !ok {
+				continue
+			}
+			out, err := Apply("t.ps", src, reg, Edit{Op: "branch", Node: n.ID, Name: "branched"})
+			if err != nil {
+				if !strings.Contains(err.Error(), "already the stream") {
+					t.Errorf("%s: branch after %s: %v", file, n.ID, err)
+				}
+				continue
+			}
+			g2, err := Compile("t.ps", out, reg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a, b := dataflow(g.Root), dataflow(g2.Root); a != b || g.Output != g2.Output {
+				t.Errorf("%s: branch after %s changed the graph:\n%s\n%s\n%s", file, n.ID, out, a, b)
+			}
+		}
 	}
+}
+
+// dataflow describes what a node computes, without node ids.
+func dataflow(n *dag.Node) string {
+	params, _ := json.Marshal(n.Params)
+	s := n.Manifest.Op + string(params) + "("
+	for i, in := range n.Inputs {
+		if i > 0 {
+			s += ", "
+		}
+		s += dataflow(in)
+	}
+	return s + ")"
 }
 
 func hasCommand(n *dag.Node) bool {

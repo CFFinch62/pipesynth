@@ -19,6 +19,7 @@ type option struct {
 
 type pipeline struct {
 	pos    Pos
+	start  Pos    // of the statement's first word
 	stream string // name being defined, or "" for an output pipeline
 	stages []stage
 	sink   *sink
@@ -180,7 +181,7 @@ func (p *parser) statement(prog *program) {
 		p.expect("=", "after the option name")
 		prog.opts = append(prog.opts, option{name.pos, name.text, p.value()})
 	} else {
-		pl := &pipeline{pos: first.pos}
+		pl := &pipeline{pos: first.pos, start: first.pos}
 		if first.kind == tokIdent && first.text == "stream" {
 			p.next()
 			name := p.ident("a stream name")

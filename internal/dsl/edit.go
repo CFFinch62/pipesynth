@@ -3,6 +3,8 @@ package dsl
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -14,18 +16,33 @@ import (
 // Edit is one change to a program, made by Apply.
 type Edit struct {
 	// Op is "set" to replace a stage's arguments, "insert" to add a stage on
-	// the pipe from Node to To, or "delete" to remove a stage.
+	// the pipe from Node to To, "delete" to remove a stage, or "branch" to
+	// make the pipe leaving Node a stream called Name, which the rest of its
+	// pipeline then reads.
 	Op string `json:"op"`
-	// Node is the stage to change, or for insert the node the pipe leaves.
+	// Node is the stage to change, or for insert and branch the node the pipe
+	// leaves.
 	Node string `json:"node"`
 	// To is the node the pipe enters, for insert; "" means the output.
 	To string `json:"to"`
 	// Fn is the function to insert.
 	Fn string `json:"fn"`
-	// Streams are the stream arguments of a set, in order.
+	// Streams are the stream arguments of a set, in order. For an insert they
+	// are the inputs after the first, which the pipe provides.
 	Streams []string `json:"streams"`
 	// Params are the parameter values of a set or insert, as Literal takes
 	// them. Parameters left out, or equal to their default, are not written.
+	Params map[string]any `json:"params"`
+	// NewStreams are streams that an insert defines and reads.
+	NewStreams []NewStream `json:"new_streams"`
+	// Name is the stream a branch creates.
+	Name string `json:"name"`
+}
+
+// NewStream is a stream that starts with a source, such as file("users.tsv").
+type NewStream struct {
+	Name   string         `json:"name"`
+	Fn     string         `json:"fn"`
 	Params map[string]any `json:"params"`
 }
 
@@ -52,6 +69,8 @@ func Apply(file, src string, reg *registry.Registry, e Edit) (string, error) {
 		out, err = ed.insert(e)
 	case "delete":
 		out, err = ed.delete(e)
+	case "branch":
+		out, err = ed.branch(e)
 	default:
 		err = fmt.Errorf("unknown edit %q", e.Op)
 	}
@@ -229,14 +248,21 @@ func (ed *editor) insert(e Edit) (string, error) {
 	if m == nil {
 		return "", fmt.Errorf("unknown function %s", e.Fn)
 	}
-	if len(m.IO.Inputs) != 1 {
-		return "", fmt.Errorf("only functions that read one stream can go on a pipe; %s reads %d", e.Fn, len(m.IO.Inputs))
+	if len(m.IO.Inputs) == 0 {
+		return "", fmt.Errorf("%s starts a pipeline, so it cannot go on a pipe", e.Fn)
+	}
+	if want := len(m.IO.Inputs) - 1; len(e.Streams) != want {
+		return "", fmt.Errorf("%s reads the pipe and %d more stream(s), not %d", e.Fn, want, len(e.Streams))
+	}
+	defs, err := ed.newStreams(e)
+	if err != nil {
+		return "", err
 	}
 	args, err := ed.arguments(m, e.Params)
 	if err != nil {
 		return "", err
 	}
-	text := e.Fn + "(" + strings.Join(args, ", ") + ")"
+	text := e.Fn + "(" + strings.Join(append(append([]string{}, e.Streams...), args...), ", ") + ")"
 
 	from, err := ed.real(e.Node, true)
 	if err != nil {
@@ -278,7 +304,159 @@ func (ed *editor) insert(e Edit) (string, error) {
 	} else {
 		text = " | " + text // spacing that lines up columns is not copied
 	}
-	return ed.src[:at] + text + ed.src[at:], nil
+	out := ed.src[:at] + text + ed.src[at:]
+	if len(defs) > 0 { // always before the stage, so at stays where it was
+		spot, def := ed.definitionSpot(pl, defs)
+		out = out[:spot] + def + out[spot:]
+	}
+	return out, nil
+}
+
+// newStreams checks the streams an insert defines and writes their
+// definitions.
+func (ed *editor) newStreams(e Edit) ([]string, error) {
+	var defs []string
+	for _, ns := range e.NewStreams {
+		if err := ed.checkName(ns.Name); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(e.Streams, ns.Name) {
+			return nil, fmt.Errorf("the new stream %s is not read by %s", ns.Name, e.Fn)
+		}
+		m := ed.reg.LookupDSL(ns.Fn)
+		if m == nil {
+			return nil, fmt.Errorf("unknown function %s", ns.Fn)
+		}
+		if len(m.IO.Inputs) != 0 {
+			return nil, fmt.Errorf("a new stream starts with a source such as file or stdin, not %s", ns.Fn)
+		}
+		args, err := ed.arguments(m, ns.Params)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range defs {
+			if strings.HasPrefix(d, "stream "+ns.Name+" ") {
+				return nil, fmt.Errorf("two new streams are called %s", ns.Name)
+			}
+		}
+		defs = append(defs, "stream "+ns.Name+" = "+ns.Fn+"("+strings.Join(args, ", ")+")")
+	}
+	return defs, nil
+}
+
+var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// checkName accepts a name for a new stream.
+func (ed *editor) checkName(name string) error {
+	switch {
+	case !identifier.MatchString(name):
+		return fmt.Errorf("%q cannot name a stream: use letters, digits and _, starting with a letter", name)
+	case reserved[name]:
+		return fmt.Errorf("%q is reserved and cannot name a stream", name)
+	case ed.reg.LookupDSL(name) != nil:
+		return fmt.Errorf("%s is a function; choose another name for the stream", name)
+	}
+	for _, pl := range ed.prog.pipelines {
+		if pl.stream == name {
+			return fmt.Errorf("stream %s is already defined on line %d", name, pl.pos.Line)
+		}
+	}
+	return nil
+}
+
+// definitionSpot says where stream definitions read by the statement pl go,
+// and returns them as text to insert there: after the last stream defined
+// before pl, or else on lines of their own just above pl.
+func (ed *editor) definitionSpot(pl *pipeline, defs []string) (int, string) {
+	var last *pipeline
+	for _, p := range ed.prog.pipelines {
+		if p == pl {
+			break
+		}
+		if p.stream != "" && len(p.stages) > 0 {
+			last = p
+		}
+	}
+	if last != nil {
+		indent := ed.indent(last.start)
+		return ed.lineEnd(ed.offset(last.stages[len(last.stages)-1].end)), "\n" + indent + strings.Join(defs, "\n"+indent)
+	}
+	indent := ed.indent(pl.start)
+	start := ed.offset(pl.start) - len(indent)
+	return start, indent + strings.Join(defs, "\n"+indent) + "\n\n"
+}
+
+// indent returns the white space before a position on its line.
+func (ed *editor) indent(p Pos) string {
+	off := ed.offset(p)
+	start := strings.LastIndexByte(ed.src[:off], '\n') + 1
+	if strings.TrimLeft(ed.src[start:off], " \t") != "" {
+		return ""
+	}
+	return ed.src[start:off]
+}
+
+// lineEnd returns the offset of the newline that ends the line holding off.
+func (ed *editor) lineEnd(off int) int {
+	if i := strings.IndexByte(ed.src[off:], '\n'); i >= 0 {
+		return off + i
+	}
+	return len(ed.src)
+}
+
+// branch makes the pipe leaving a stage a named stream: the statement is split
+// there, and its second half reads the stream.
+//
+//	stdin() | sort() | uniq()   becomes   stream sorted = stdin() | sort()
+//	                                      sorted | uniq()
+func (ed *editor) branch(e Edit) (string, error) {
+	if err := ed.checkName(e.Name); err != nil {
+		return "", err
+	}
+	from, err := ed.real(e.Node, true)
+	if err != nil {
+		return "", err
+	}
+	w, err := ed.find(from)
+	if err != nil {
+		return "", err
+	}
+	st, pl := w.stage(), w.pl
+	if w.i == len(pl.stages)-1 && pl.stream != "" {
+		return "", fmt.Errorf("this pipe is already the stream %s; other stages can read it by that name", pl.stream)
+	}
+	stmt, first, end := ed.offset(pl.start), ed.offset(pl.stages[0].pos), ed.offset(st.end)
+	head := ed.src[stmt:first] // "stream x = " or ""
+	indent := ed.indent(pl.start)
+	def := "stream " + e.Name + " = " + ed.src[first:end]
+
+	var next Pos // where the rest of the statement starts, if anywhere
+	if w.i+1 < len(pl.stages) {
+		next = pl.stages[w.i+1].pos
+	} else if pl.sink != nil {
+		next = pl.emit
+	}
+	if next.Line == st.end.Line {
+		// The statement goes on along this line: " | rest" stays as it is.
+		return ed.src[:stmt] + def + "\n" + indent + head + e.Name + ed.src[end:], nil
+	}
+	// The statement goes on below, or ends here. What follows the stage on
+	// its line is at most a "|" and a comment; the comment stays with the
+	// stage, and the "|" goes with the rest.
+	lineEnd := ed.lineEnd(end)
+	code, comment, commented := strings.Cut(ed.src[end:lineEnd], "#")
+	pipe := ""
+	if strings.TrimSpace(code) == "|" {
+		pipe = " |"
+	}
+	if commented {
+		space := code // spacing that lines up comments is kept
+		if pipe != "" || space == "" {
+			space = " "
+		}
+		def += space + "#" + comment
+	}
+	return ed.src[:stmt] + def + "\n\n" + indent + head + e.Name + pipe + ed.src[lineEnd:], nil
 }
 
 func (ed *editor) between(a, b Pos) string {
@@ -296,8 +474,6 @@ func (ed *editor) delete(e Edit) (string, error) {
 	switch {
 	case len(m.IO.Inputs) == 0:
 		return "", fmt.Errorf("%s starts a pipeline; delete it in the text", st.name)
-	case len(m.IO.Inputs) > 1:
-		return "", fmt.Errorf("%s reads %d streams; delete it in the text", st.name, len(m.IO.Inputs))
 	case w.i == 0:
 		return "", fmt.Errorf("%s starts its line; delete it in the text", st.name)
 	}
