@@ -35,7 +35,7 @@ type checkArg struct {
 	Stdin    bool   `json:"stdin"`   // standard input is read when it is left out
 }
 
-// checkError is one problem. Line and Col count from 1, and Col counts bytes;
+// checkError is one problem. Line and Col count from 1, Col in characters;
 // a problem with no place in the program is at line 1, column 1.
 type checkError struct {
 	Line    int    `json:"line"`

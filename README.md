@@ -54,6 +54,10 @@ A function that no tool provides shows in amber, and the rest of the graph still
 
 **Save** writes the program; **Export script** writes the optimized script. The page is served on 127.0.0.1 only, and its address includes a secret token, because the workbench runs commands.
 
+## In VS Code
+
+`editors/vscode` is an extension that highlights `.ps` programs and marks their errors as you type, by running `pipesynth check`. Its README says how to install it.
+
 ## Optimization
 
 The compiler moves filters ahead of sorts, drops sorts that make no difference and gives the rest more memory. The output stays byte-identical.
@@ -142,6 +146,7 @@ Each request still starts bash and the pipeline's tools, so a small pipeline tak
 | `cmd/libpipesynth` | The C library and its header |
 | `cmd/pipesynthd` | The socket server |
 | `bindings` | Python and Node bindings, and a test that they agree |
+| `editors/vscode` | The VS Code extension: highlighting, and errors from `pipesynth check` |
 | `examples` | Example programs with sample data; see its README |
 | `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
 | `scripts` | `release.sh` builds the release archives |

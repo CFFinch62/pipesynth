@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build the release archives for one version into dist/:
 #     scripts/release.sh v0.1.0
-# Each archive holds pipesynth, pipesynthd, the examples, the README and the license.
+# Each archive holds pipesynth, pipesynthd, the examples, the VS Code extension,
+# the README and the license.
 set -eu
 
 version=${1:?usage: scripts/release.sh VERSION}
@@ -22,6 +23,10 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
     cp README.md LICENSE "dist/$name/"
     mkdir "dist/$name/examples"
     cp -R examples/README.md examples/*.ps examples/*.json examples/data examples/expected "dist/$name/examples/"
+    mkdir -p "dist/$name/editors/vscode/syntaxes"
+    cp editors/vscode/README.md editors/vscode/LICENSE editors/vscode/package.json editors/vscode/language-configuration.json \
+        editors/vscode/extension.js editors/vscode/check.js editors/vscode/.vscodeignore "dist/$name/editors/vscode/"
+    cp editors/vscode/syntaxes/pipesynth.tmLanguage.json "dist/$name/editors/vscode/syntaxes/"
     tar -C dist -czf "dist/$name.tar.gz" "$name"
     rm -r "dist/$name"
 done

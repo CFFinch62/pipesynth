@@ -1,0 +1,80 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "PipeSynth",
+  "scopeName": "source.pipesynth",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#regex" },
+    { "include": "#argument" },
+    { "include": "#number" },
+    { "include": "#definition" },
+    { "include": "#keyword" },
+    { "include": "#parameter" },
+    { "include": "#function" },
+    { "include": "#pipe" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.pipesynth",
+      "match": "#.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.pipesynth",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.pipesynth", "match": "\\\\[\"\\\\nt]" },
+        { "name": "invalid.illegal.escape.pipesynth", "match": "\\\\." }
+      ]
+    },
+    "regex": {
+      "name": "string.regexp.pipesynth",
+      "begin": "/",
+      "end": "(/)(i?)|$",
+      "endCaptures": {
+        "2": { "name": "keyword.other.flag.pipesynth" }
+      },
+      "patterns": [
+        { "name": "constant.character.escape.pipesynth", "match": "\\\\." }
+      ]
+    },
+    "argument": {
+      "name": "variable.parameter.script-argument.pipesynth",
+      "match": "\\$[1-9][0-9]?(?![0-9])"
+    },
+    "number": {
+      "name": "constant.numeric.pipesynth",
+      "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+    },
+    "definition": {
+      "match": "^\\s*(stream)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.other.stream.pipesynth" },
+        "2": { "name": "entity.name.variable.stream.pipesynth" }
+      }
+    },
+    "keyword": {
+      "patterns": [
+        { "name": "keyword.other.pipesynth", "match": "\\b(stream|emit)\\b" },
+        { "name": "keyword.operator.default.pipesynth", "match": "\\bor\\b" },
+        { "name": "constant.language.pipesynth", "match": "\\b(true|false|stdout)\\b" }
+      ]
+    },
+    "parameter": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(=)",
+      "captures": {
+        "1": { "name": "variable.parameter.pipesynth" },
+        "2": { "name": "keyword.operator.assignment.pipesynth" }
+      }
+    },
+    "function": {
+      "name": "entity.name.function.pipesynth",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    "pipe": {
+      "name": "keyword.operator.pipe.pipesynth",
+      "match": "\\|"
+    }
+  }
+}

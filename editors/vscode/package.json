@@ -1,0 +1,86 @@
+{
+  "name": "pipesynth",
+  "displayName": "PipeSynth",
+  "description": "Highlighting and error checking for PipeSynth pipeline programs (.ps).",
+  "version": "0.1.0",
+  "publisher": "pipesynth",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CFFinch62/pipesynth"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In a folder you have not trusted, programs are highlighted but not checked, because checking runs the pipesynth command."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Programs are highlighted but not checked."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "pipesynth",
+        "aliases": [
+          "PipeSynth",
+          "pipesynth"
+        ],
+        "extensions": [
+          ".ps"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pipesynth",
+        "scopeName": "source.pipesynth",
+        "path": "./syntaxes/pipesynth.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "pipesynth.check",
+        "title": "PipeSynth: Check This Program"
+      }
+    ],
+    "configuration": {
+      "title": "PipeSynth",
+      "properties": {
+        "pipesynth.path": {
+          "type": "string",
+          "default": "pipesynth",
+          "scope": "machine",
+          "description": "The pipesynth command: its name if it is on PATH, or its full path. A folder's settings cannot change this."
+        },
+        "pipesynth.tools": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Folder of custom tools, as given to -tools. A relative path starts at the workspace folder. Empty for none."
+        },
+        "pipesynth.check": {
+          "type": "string",
+          "enum": [
+            "onType",
+            "onSave",
+            "off"
+          ],
+          "default": "onType",
+          "scope": "resource",
+          "description": "When to check a program for errors."
+        }
+      }
+    }
+  }
+}

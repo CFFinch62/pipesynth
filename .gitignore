@@ -1,3 +1,4 @@
 /pipesynth
 /dist/
 __pycache__/
+*.vsix

@@ -522,6 +522,8 @@ sorted
 <pre><code>./pipesynth check -json -name draft.ps - &lt; draft.ps
 <span class="out">{"ok":false,"file":"draft.ps","errors":[{"line":1,"col":11,"message":"unknown function srot; did you mean sort?"}],"arguments":[],"reads_stdin":false,"output":"stdout"}</span></code></pre>
 
+<p>The VS Code extension in <code>editors/vscode</code> uses this to mark errors in a program as you type, and highlights <code>.ps</code> files. Its README says how to install it.</p>
+
 <h3 id="running">Running scripts</h3>
 <p>A script reads standard input if the program uses <code>stdin()</code>, and the files the program names, relative to the folder it runs in. It takes no arguments, unless the program gives it <a href="#args">arguments</a> with <code>arg()</code> or <code>$1</code>. Its exit status says whether it worked:</p>
 <table>
