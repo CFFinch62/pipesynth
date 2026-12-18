@@ -162,12 +162,12 @@ func TestLimits(t *testing.T) {
 		t.Errorf("endless output: %d %q", status, body)
 	}
 
-	// An oversized payload is refused unread, so the connection closes.
+	// An oversized payload is refused, and the connection goes on.
 	if status, body := call(t, c, 1, "123456789"); status != NotRun || !strings.Contains(body, "9 bytes is larger than the limit of 8") {
 		t.Errorf("input: %d %q", status, body)
 	}
-	if _, _, err := receive(c); !errors.Is(err, io.EOF) {
-		t.Errorf("after an oversized payload: %v", err)
+	if status, body := call(t, c, 1, "b\na\n"); status != 0 || body != "a\nb\n" {
+		t.Errorf("after an oversized payload: %d %q", status, body)
 	}
 
 	c = dial(t, sock)

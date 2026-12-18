@@ -9,8 +9,8 @@
 //
 // Status 0 means success, and the body is the output. Otherwise the body is an
 // error message, and the status is the pipeline's exit code, or -1 if the
-// pipeline did not run. After a request that is not framed correctly, or whose
-// payload is too large, the server answers and closes the connection.
+// pipeline did not run. A request that does not start with Magic is answered,
+// and then the server closes the connection.
 package daemon
 
 import (
@@ -164,16 +164,21 @@ func (s *Server) answer(r io.Reader, w io.Writer, head [10]byte) bool {
 	}
 	id := binary.BigEndian.Uint16(head[4:6])
 	n := int64(binary.BigEndian.Uint32(head[6:10]))
-	if n > s.opt.MaxInput {
-		reply(w, NotRun, fmt.Appendf(nil, "input of %d bytes is larger than the limit of %d", n, s.opt.MaxInput))
-		return false
-	}
 	p := s.pipelines[id]
-	if p == nil {
+	var refusal []byte
+	switch {
+	case n > s.opt.MaxInput:
+		refusal = fmt.Appendf(nil, "input of %d bytes is larger than the limit of %d", n, s.opt.MaxInput)
+	case p == nil:
+		refusal = fmt.Appendf(nil, "no pipeline has id %d", id)
+	}
+	if refusal != nil {
+		// Reading the payload keeps the connection in step, and a client that
+		// is still sending it does not find the connection closed.
 		if _, err := io.CopyN(io.Discard, r, n); err != nil {
 			return false
 		}
-		return reply(w, NotRun, fmt.Appendf(nil, "no pipeline has id %d", id)) == nil
+		return reply(w, NotRun, refusal) == nil
 	}
 
 	s.slots <- struct{}{} // taken before reading, so memory use stays bounded
