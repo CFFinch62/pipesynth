@@ -56,6 +56,22 @@ func TestBuffer(t *testing.T) {
 	}
 }
 
+func TestBufferMax(t *testing.T) {
+	dir := t.TempDir()
+	p := open(t, write(t, filepath.Join(dir, "a.ps"), `stdin() | sort()`, 0o644))
+	if out, r := p.BufferMax([]byte("b\na\n"), 4); r.Err != nil || string(out) != "a\nb\n" {
+		t.Errorf("at the limit: %q %+v", out, r)
+	}
+	if out, r := p.BufferMax([]byte("b\na\n"), 3); out != nil || r.Err == nil || !strings.Contains(r.Err.Error(), "larger than 3 bytes") {
+		t.Errorf("over the limit: %q %+v", out, r)
+	}
+	// Endless output is stopped, not collected.
+	endless := open(t, write(t, filepath.Join(dir, "yes.sh"), "#!/bin/bash\nyes\n", 0o755))
+	if out, r := endless.BufferMax(nil, 1<<20); out != nil || r.Err == nil || !strings.Contains(r.Err.Error(), "larger than") {
+		t.Errorf("endless: %d bytes %+v", len(out), r)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	dir := t.TempDir()
 	calc := open(t, write(t, filepath.Join(dir, "calc.ps"), `stdin() | calc()`, 0o644))

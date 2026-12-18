@@ -97,14 +97,42 @@ func (p *Pipeline) Close() error {
 
 // Buffer runs the pipeline on data in memory. The output is nil on failure.
 func (p *Pipeline) Buffer(in []byte) ([]byte, Result) {
-	var out bytes.Buffer
+	return p.BufferMax(in, -1)
+}
+
+// BufferMax is Buffer with a limit on the output: a pipeline that writes more
+// than max bytes is stopped and fails. A negative max means no limit.
+func (p *Pipeline) BufferMax(in []byte, max int64) ([]byte, Result) {
+	out := capped{max: max}
 	r := p.run(bytes.NewReader(in), &out)
 	r.BytesIn = int64(len(in))
+	if out.over {
+		r.Err = fmt.Errorf("pipeline output is larger than %d bytes", max)
+	}
 	if r.Err != nil {
 		return nil, r
 	}
-	r.BytesOut = int64(out.Len())
-	return out.Bytes(), r
+	r.BytesOut = int64(out.buf.Len())
+	return out.buf.Bytes(), r
+}
+
+// capped collects output up to a limit. Its Write error makes os/exec close
+// the pipe, so the pipeline's last stage stops on SIGPIPE. Like limited, it
+// must not embed the buffer.
+type capped struct {
+	buf  bytes.Buffer
+	max  int64
+	over bool
+}
+
+var errTooLarge = errors.New("output limit reached")
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.max >= 0 && int64(c.buf.Len())+int64(len(p)) > c.max {
+		c.over = true
+		return 0, errTooLarge
+	}
+	return c.buf.Write(p)
 }
 
 // Files runs the pipeline on files. An empty input path means no input, and an
