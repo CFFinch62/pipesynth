@@ -1,6 +1,6 @@
 # PipeSynth handoff
 
-Written 2026-12-18, at release v0.6.3. For an agent picking the project up with no earlier context.
+Written 2026-12-18, at release v0.6.4. For an agent picking the project up with no earlier context.
 
 ## What this is
 
@@ -73,7 +73,11 @@ The workbench page is embedded in the binary. After changing anything under `int
 - **Limit.** There is no Mac to test on. The only evidence comes from CI, so each experiment costs a push to `main`. Get the owner's agreement before pushing experiments.
 - **Until it is fixed.** `gh run rerun <id> --failed` clears the failure.
 
-### 2. Confirm one spelling
+### 2. Check v0.6.4
+
+v0.6.4 was tagged in a hurry, at the owner's request. The full test suite was not run for it, CI was not awaited before tagging, and the release archive was not downloaded and checked. The change is three lines of page code plus one guide sentence. Run `go test ./...`, look at the CI run for the tag's commit, and verify the linux-amd64 archive as in the release steps above.
+
+### 3. Confirm one spelling
 
 The credit reads "Fragillidae Software", exactly as the owner typed it. The finch family is spelled "Fringillidae". The owner was asked twice and has not answered. If it changes, the string is in:
 
@@ -82,13 +86,13 @@ The credit reads "Fragillidae Software", exactly as the owner typed it. The finc
 - `internal/workbench/guide.html`
 - `internal/workbench/workbench_test.go`
 
-### 3. Scripts on stock macOS and POSIX sh
+### 4. Scripts on stock macOS and POSIX sh
 
 - Generated scripts need bash 4 and the GNU tools. Stock macOS has bash 3.2 and BSD tools.
 - The CI job `stock-macos` runs the script tests with what macOS ships. It is expected to fail and does not block CI. Its log lists the failing tests, which is the starting list for a portable emitter.
 - This is a large job: in effect a second script backend. Nothing is started.
 
-### 4. Smaller items
+### 5. Smaller items
 
 - **uutils `comm` bug.** Worked around in generated scripts since v0.6.1 and confirmed on Ubuntu's CI runner. It has not been reported upstream. A report would post publicly under the owner's GitHub account, so ask first. The cause: uutils coreutils 0.10.0 compares lines with their newline attached, so "a" sorts after "a<TAB>b".
 - **VS Code extension.** Never loaded in a real VS Code. Only its checking code is tested, with Node. Packaging with `npx @vscode/vsce package` has not been run.
@@ -107,6 +111,7 @@ The credit reads "Fragillidae Software", exactly as the owner typed it. The finc
 | v0.6.1 | Workaround for the uutils `comm` fault |
 | v0.6.2 | New and Open buttons in the workbench |
 | v0.6.3 | About box, credit in the guide and in `pipesynth version` |
+| v0.6.4 | About button beside Guide in the workbench |
 
 ## Decisions already made
 
