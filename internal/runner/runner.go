@@ -32,6 +32,10 @@ const maxStderr = 64 << 10
 type Pipeline struct {
 	script string
 	temp   bool
+
+	// Env holds NAME=value settings added to the environment the script
+	// inherits, such as a PATH that finds custom tools. Set it before a run.
+	Env []string
 }
 
 // Result describes one run. Err is nil exactly when the pipeline succeeded.
@@ -268,6 +272,9 @@ func (t *target) discard() {
 
 func (p *Pipeline) run(ctx context.Context, in io.Reader, out io.Writer) Result {
 	cmd := exec.CommandContext(ctx, p.script)
+	if len(p.Env) > 0 {
+		cmd.Env = append(os.Environ(), p.Env...) // later settings win
+	}
 	if ctx.Done() != nil {
 		// A group of its own lets every stage be stopped. Pipelines that
 		// cannot be stopped stay in the caller's group, so that Ctrl-C at a

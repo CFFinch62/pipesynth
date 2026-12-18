@@ -65,7 +65,6 @@ type Language struct {
 	mode         os.FileMode
 	tmpl         *template.Template
 	dependencies string
-	build        string // printf format taking the source path twice
 }
 
 //go:embed scaffold.c.tmpl
@@ -90,9 +89,28 @@ var funcs = template.FuncMap{
 // Languages maps the names accepted by Write.
 var Languages = map[string]Language{
 	"c": {".c", 0o644, template.Must(template.New("c").Funcs(funcs).Parse(cTemplate)),
-		"none beyond the C library", "cc -std=c99 -Wall -Wextra -O2 -o %s %s.c"},
+		"none beyond the C library"},
 	"python": {"", 0o755, template.Must(template.New("python").Funcs(funcs).Parse(pyTemplate)),
-		"Python 3.8 or later, standard library only", ""},
+		"Python 3.8 or later, standard library only"},
+}
+
+// BuildCommand returns the command, run in the tool's directory, that compiles
+// a tool's source file into its binary, or nil if the source needs no build.
+func BuildCommand(source, binary string) []string {
+	if strings.HasSuffix(source, ".c") {
+		return []string{"cc", "-std=c99", "-Wall", "-Wextra", "-O2", "-o", binary, source}
+	}
+	return nil
+}
+
+// Describe returns the specification that Write would put in gap_spec.json.
+func Describe(g *dsl.Gap, language string) (Spec, error) {
+	lang, ok := Languages[language]
+	if !ok {
+		return Spec{}, fmt.Errorf("unknown language %q; use c or python", language)
+	}
+	source := g.Manifest.Binary + lang.suffix
+	return describe(g, lang, source, strings.Join(BuildCommand(source, g.Manifest.Binary), " ")), nil
 }
 
 // Tool is a generated tool directory.
@@ -137,9 +155,7 @@ func (lang Language) write(dir string, g *dsl.Gap) (Tool, error) {
 	m := *g.Manifest
 	t := Tool{Dir: filepath.Join(dir, m.DSLName)}
 	source := m.Binary + lang.suffix
-	if lang.build != "" {
-		t.Build = fmt.Sprintf(lang.build, m.Binary, m.Binary)
-	}
+	t.Build = strings.Join(BuildCommand(source, m.Binary), " ")
 	spec := describe(g, lang, source, t.Build)
 	m.Description = spec.Description
 

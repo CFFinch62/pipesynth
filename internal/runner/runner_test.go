@@ -170,6 +170,20 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestEnv(t *testing.T) {
+	t.Setenv("PS_TEST_KEPT", "kept")
+	t.Setenv("PS_TEST_SET", "old")
+	p, err := New("#!/bin/bash\necho \"$PS_TEST_KEPT $PS_TEST_SET\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Env = []string{"PS_TEST_SET=new"}
+	if out, r := p.Buffer(nil); r.Err != nil || string(out) != "kept new\n" {
+		t.Errorf("%q %+v", out, r)
+	}
+}
+
 func TestStop(t *testing.T) {
 	// The marker finds any stage left running after the stop.
 	const marker = "31.4159"
