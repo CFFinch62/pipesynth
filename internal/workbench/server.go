@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"pipesynth/internal/dsl"
 	"pipesynth/internal/registry"
 )
 
@@ -66,6 +67,7 @@ func New(opt Options) (*Server, error) {
 	s.mux.HandleFunc("/api/state", s.api(s.state))
 	s.mux.HandleFunc("/api/compile", s.api(s.compile))
 	s.mux.HandleFunc("/api/probe", s.api(s.probe))
+	s.mux.HandleFunc("/api/edit", s.api(s.edit))
 	s.mux.HandleFunc("/api/save", s.api(s.save))
 	s.mux.HandleFunc("/api/export", s.api(s.export))
 	return s, nil
@@ -115,10 +117,11 @@ func (s *Server) validToken(t string) bool {
 
 // request is what the page sends; each call uses some of the fields.
 type request struct {
-	Source string `json:"source"`
-	Node   string `json:"node"`
-	Sample string `json:"sample"`
-	Path   string `json:"path"`
+	Source string   `json:"source"`
+	Node   string   `json:"node"`
+	Sample string   `json:"sample"`
+	Path   string   `json:"path"`
+	Edit   dsl.Edit `json:"edit"`
 }
 
 // api checks a call and writes the handler's result, or its error, as JSON.
@@ -161,9 +164,13 @@ type function struct {
 }
 
 type param struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Required bool   `json:"required"`
+	Name     string   `json:"name"`
+	Type     string   `json:"type"`
+	Label    string   `json:"label"` // the type as people read it
+	Required bool     `json:"required"`
+	Default  any      `json:"default"`
+	Enum     []string `json:"enum"`
+	Min      *int     `json:"min"`
 }
 
 func (s *Server) state(*request) (any, error) {
@@ -187,7 +194,8 @@ func (s *Server) state(*request) (any, error) {
 		for i := range m.Params {
 			p := &m.Params[i]
 			labels[i] = p.TypeLabel()
-			f.Params = append(f.Params, param{p.Name, p.Type, p.Required})
+			label := strings.TrimPrefix(labels[i], p.Name+":") // the form shows the name already
+			f.Params = append(f.Params, param{p.Name, p.Type, label, p.Required, p.Default, p.Enum, p.Min})
 		}
 		f.Signature = m.DSLName + "(" + strings.Join(labels, ", ") + ")"
 		fns = append(fns, f)
@@ -199,6 +207,15 @@ func (s *Server) state(*request) (any, error) {
 		"functions": fns,
 		"timeout":   s.timeout.Seconds(),
 	}, nil
+}
+
+// edit changes the program as the graph asks and returns the new source.
+func (s *Server) edit(req *request) (any, error) {
+	out, err := dsl.Apply(s.programName(), req.Source, s.reg, req.Edit)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"source": out}, nil
 }
 
 // save writes the program, to the path given if the server has none yet.

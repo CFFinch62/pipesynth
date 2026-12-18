@@ -402,3 +402,35 @@ func number(v any) (string, error) {
 	}
 	return "", errors.New("must be a number")
 }
+
+// Outline lists the streams a program defines, in order, and for each node
+// made by a call, the streams named among its arguments. pos is what
+// CompileWithPositions returned for the same source.
+func Outline(src string, pos map[string]Pos) (streams []string, args map[string][]string) {
+	prog := parse(src, &errorList{})
+	byPos := map[Pos][]string{}
+	for _, pl := range prog.pipelines {
+		if pl.stream != "" {
+			streams = append(streams, pl.stream)
+		}
+		for _, st := range pl.stages {
+			if !st.call {
+				continue
+			}
+			names := []string{}
+			for _, a := range st.args {
+				if a.value.kind == valStream {
+					names = append(names, a.value.data.(string))
+				}
+			}
+			byPos[st.pos] = names
+		}
+	}
+	args = map[string][]string{}
+	for id, p := range pos {
+		if names, ok := byPos[p]; ok {
+			args[id] = names
+		}
+	}
+	return streams, args
+}

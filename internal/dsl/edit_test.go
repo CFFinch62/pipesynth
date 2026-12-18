@@ -236,3 +236,15 @@ func hasCommand(n *dag.Node) bool {
 	}
 	return false
 }
+
+func TestOutline(t *testing.T) {
+	src := "stream a = stdin() | sort(col=1)\nstream b = file(\"b\") | sort(col=1)\na | join(b) | take(1)\n"
+	_, pos, err := CompileWithPositions("t.ps", src, core(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	streams, args := Outline(src, pos)
+	if strings.Join(streams, " ") != "a b" || strings.Join(args["join"], " ") != "b" || len(args["take"]) != 0 || args["take"] == nil {
+		t.Errorf("%v %v", streams, args)
+	}
+}

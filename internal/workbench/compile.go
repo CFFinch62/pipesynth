@@ -19,15 +19,18 @@ import (
 )
 
 type node struct {
-	ID        string   `json:"id"`
-	Fn        string   `json:"fn"`
-	Params    []string `json:"params"` // name=value for values that differ from the default
-	Inputs    []string `json:"inputs"`
-	Adapter   bool     `json:"adapter"`
-	Delimiter string   `json:"delimiter"`
-	Order     string   `json:"order"`
-	Line      int      `json:"line"` // 0 for nodes the compiler added
-	Col       int      `json:"col"`
+	ID        string         `json:"id"`
+	Fn        string         `json:"fn"`
+	Params    []string       `json:"params"`   // name=value for values that differ from the default
+	Values    map[string]any `json:"values"`   // every parameter's value, as the stage form shows it
+	Streams   []string       `json:"streams"`  // streams named among the call's arguments
+	Editable  bool           `json:"editable"` // the node has a call in the text
+	Inputs    []string       `json:"inputs"`
+	Adapter   bool           `json:"adapter"`
+	Delimiter string         `json:"delimiter"`
+	Order     string         `json:"order"`
+	Line      int            `json:"line"` // 0 for nodes the compiler added
+	Col       int            `json:"col"`
 }
 
 type diagnostic struct {
@@ -42,6 +45,7 @@ type compiled struct {
 	Root    string       `json:"root"`
 	Output  string       `json:"output"` // a file name, or "" for standard output
 	Errors  []diagnostic `json:"errors"`
+	Streams []string     `json:"streams"` // the streams the program defines
 	Script  string       `json:"script"`  // optimized, as export writes it
 	Changes []string     `json:"changes"` // what the optimizer did
 	graph   *dag.Graph   // as written, which probes run
@@ -63,13 +67,15 @@ func (s *Server) compile(req *request) (any, error) {
 // compileSource compiles a program. Errors go in the result, not err, since
 // they are what the page shows while the user types.
 func (s *Server) compileSource(src string, optimize bool) *compiled {
-	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}}
+	c := &compiled{Nodes: []node{}, Errors: []diagnostic{}, Changes: []string{}, Streams: []string{}}
 	g, pos, err := dsl.CompileWithPositions(s.programName(), src, s.reg)
 	if err != nil {
 		c.Errors = diagnostics(err)
 		return c
 	}
 	c.OK, c.graph, c.Root, c.Output = true, g, g.Root.ID, g.Output
+	streams, args := dsl.Outline(src, pos)
+	c.Streams = append(c.Streams, streams...)
 	for _, n := range g.Nodes {
 		out := node{
 			ID:        n.ID,
@@ -78,8 +84,14 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 			Inputs:    []string{},
 			Adapter:   n.Adapter,
 			Delimiter: n.Out.Delimiter,
+			Values:    formValues(n),
+			Streams:   args[n.ID],
 			Line:      pos[n.ID].Line,
 			Col:       pos[n.ID].Col,
+		}
+		_, out.Editable = args[n.ID]
+		if out.Streams == nil {
+			out.Streams = []string{}
 		}
 		if n.Out.Order.Known {
 			out.Order = n.Out.Order.String()
@@ -99,6 +111,28 @@ func (s *Server) compileSource(src string, optimize bool) *compiled {
 		c.Changes = append(c.Changes, changes...)
 	}
 	return c
+}
+
+// formValues gives each parameter's value as the stage form edits it: a
+// command as the language writes a list, everything else as JSON.
+func formValues(n *dag.Node) map[string]any {
+	values := map[string]any{}
+	for i := range n.Manifest.Params {
+		p := &n.Manifest.Params[i]
+		v, ok := n.Params[p.Name]
+		if !ok {
+			continue
+		}
+		if words, isList := v.([]string); isList && p.Type == "command" {
+			quoted := make([]string, len(words))
+			for j, w := range words {
+				quoted[j] = dsl.Quote(w)
+			}
+			v = "[" + strings.Join(quoted, ", ") + "]"
+		}
+		values[p.Name] = v
+	}
+	return values
 }
 
 // diagnostics flattens a compile error into positioned messages.

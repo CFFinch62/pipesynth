@@ -248,6 +248,7 @@ button:disabled { opacity: .5; cursor: default; }
 .n.adapter rect { stroke-dasharray: 4 3; fill: var(--bg); }
 .n.sink rect { fill: var(--bg); stroke-dasharray: 2 3; }
 .n.at rect { stroke: var(--accent); stroke-width: 2; }
+.n.picked rect { stroke: var(--accent); stroke-width: 2.4; fill: var(--accent-soft); }
 .n { cursor: pointer; }
 .n .name { font: 600 13px var(--mono); fill: var(--text); }
 .n .args { font: 11.5px var(--mono); fill: var(--muted); }
@@ -297,6 +298,26 @@ button:disabled { opacity: .5; cursor: default; }
   vertical-align: 1px;
 }
 .more { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+.stats .push { margin-left: auto; }
+
+.stage-form .desc { color: var(--muted); margin: 0 0 10px; font-size: 13px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px 16px; }
+.field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.field label { font: 600 12.5px var(--mono); }
+.field .type { font: 400 11.5px var(--sans); color: var(--muted); margin-left: 6px; }
+.field input[type=text], .field select {
+  font: 13px var(--mono);
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.field input[type=text]:focus, .field select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.field.check { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; align-self: end; padding-bottom: 6px; }
+.form-error { color: var(--error); font-size: 12.5px; min-height: 1.2em; margin: 8px 0; }
+.form-actions { display: flex; gap: 8px; }
 
 dialog {
   border: 1px solid var(--line);

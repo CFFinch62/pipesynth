@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"pipesynth/internal/dsl"
 	"pipesynth/internal/registry"
 )
 
@@ -225,5 +226,37 @@ func TestSaveAndExport(t *testing.T) {
 	}
 	if tmp, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(tmp) > 0 {
 		t.Errorf("left %v", tmp)
+	}
+}
+
+func TestEdit(t *testing.T) {
+	s := newServer(t, "")
+	src := "stream a = stdin() | sort(col=1)\nstream b = file(\"b\") | sort(col=1)\njoin(a, b)\n  | take(5)\n"
+	var c compiled
+	call(t, s, "compile", request{Source: src}, &c)
+	if !reflect.DeepEqual(c.Streams, []string{"a", "b"}) {
+		t.Errorf("streams %v", c.Streams)
+	}
+	for _, n := range c.Nodes {
+		switch n.ID {
+		case "join":
+			if !reflect.DeepEqual(n.Streams, []string{"a", "b"}) || !n.Editable {
+				t.Errorf("join: %+v", n)
+			}
+		case "take":
+			if n.Values["count"] != 5.0 || !n.Editable {
+				t.Errorf("take: %+v", n)
+			}
+		}
+	}
+
+	var res map[string]string
+	edit := request{Source: src, Edit: dsl.Edit{Op: "insert", Node: "join", To: "take", Fn: "match", Params: map[string]any{"pattern": "x"}}}
+	if code := call(t, s, "edit", edit, &res); code != 200 || !strings.Contains(res["source"], "join(a, b)\n  | match(pattern=/x/)\n  | take(5)\n") {
+		t.Errorf("insert: %d %v", code, res)
+	}
+	edit = request{Source: src, Edit: dsl.Edit{Op: "delete", Node: "join"}}
+	if code := call(t, s, "edit", edit, &res); code != 422 || !strings.Contains(res["error"], "reads 2 streams") {
+		t.Errorf("delete join: %d %v", code, res)
 	}
 }
