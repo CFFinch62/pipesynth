@@ -117,7 +117,7 @@ func TestRequests(t *testing.T) {
 		{1, "c\nb\na\n", 0, "a\nb\n", false},
 		{1, "", 0, "", false},
 		{65535, "x\ny\n", 0, "2\n", false},
-		{2, "1/0\n", 1, "zero", true},
+		{2, "1/0\n", 1, "ivide by", true}, // bc: "Divide by zero" or "divide by 0"
 		{7, "ignored", NotRun, "no pipeline has id 7", false},
 		{1, strings.Repeat("z\n", 300_000), 0, "z\nz\n", false}, // the connection is still in step
 	} {

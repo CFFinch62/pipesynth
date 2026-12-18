@@ -27,11 +27,15 @@ const usage = `usage:
   pipesynth ops [-tools dir]                             list the available functions
   pipesynth workbench [options] [pipeline.ps]            edit and inspect a pipeline in a browser
   pipesynth guide [-o guide.html]                        write the user guide, to open in a browser
+  pipesynth version                                      print the version
 
 build and bench also accept a pipeline graph in a file ending in .json. -tools
 names a directory of custom tools; gaps writes new ones there (default "tools").
 "pipesynth build -h" and so on list the options.
 `
+
+// version is set when a release is built: -ldflags "-X main.version=v0.1.0".
+var version = "dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -83,6 +87,9 @@ func run(args []string) error {
 			}
 			fmt.Printf("%s(%s)  [%s, %s]\n    %s\n", m.DSLName, strings.Join(labels, ", "), m.Op, streams, m.Description)
 		}
+		return nil
+	case "version", "-version", "--version":
+		fmt.Println("pipesynth", version)
 		return nil
 	case "help", "-h", "--help":
 		fmt.Print(usage)

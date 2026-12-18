@@ -6,7 +6,9 @@ PipeSynth compiles short stream programs into standalone bash scripts built from
 
 The full user guide is built into PipeSynth: open it with the **Guide** button in the workbench, or write it to a file with `./pipesynth guide` and open that in a browser. This README is a summary.
 
-Building needs Go 1.22 or later. The scripts need bash and GNU tools on Linux. The tests also need a C compiler and Python 3, and use Node 22.18 or later if it is installed.
+Each [release](https://github.com/CFFinch62/pipesynth/releases) has `pipesynth` and `pipesynthd` ready to run, for Linux and macOS. Building them needs Go 1.22 or later.
+
+The scripts need bash and the GNU tools. Linux has them. On macOS, install them with Homebrew and put them first on `PATH`; the guide's "On macOS" section has the commands. The tests also need a C compiler and Python 3, and use Node 22.18 or later if it is installed.
 
 ```sh
 go build -o pipesynth ./cmd/pipesynth
@@ -138,6 +140,7 @@ Each request still starts bash and the pipeline's tools, so a small pipeline tak
 | `cmd/pipesynthd` | The socket server |
 | `bindings` | Python and Node bindings, and a test that they agree |
 | `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
+| `scripts` | `release.sh` builds the release archives |
 | `prototype` | The original Python prototype, kept for reference |
 
 ## Test
@@ -150,6 +153,8 @@ go test ./internal/dsl -fuzz FuzzCompile -fuzztime 60s   # look for parser crash
 ```
 
 Every operator in the manifests must have a test that runs it.
+
+GitHub Actions runs the tests on Linux and macOS for each pull request. To release, push a tag such as `v0.1.0`: the release workflow tests it, builds the archives with `scripts/release.sh` and publishes them.
 
 ## License
 

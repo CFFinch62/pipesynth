@@ -78,7 +78,7 @@ func TestBufferMax(t *testing.T) {
 func TestFailures(t *testing.T) {
 	dir := t.TempDir()
 	calc := open(t, write(t, filepath.Join(dir, "calc.ps"), `stdin() | calc()`, 0o644))
-	if out, r := calc.Buffer([]byte("1+1\n1/0\n")); out != nil || r.ExitCode != 1 || r.Err == nil || !strings.Contains(r.Err.Error(), "zero") || r.BytesOut != 0 {
+	if out, r := calc.Buffer([]byte("1+1\n1/0\n")); out != nil || r.ExitCode != 1 || r.Err == nil || !strings.Contains(r.Err.Error(), "ivide by") || r.BytesOut != 0 {
 		t.Errorf("%q %+v", out, r)
 	}
 	script := func(body string) *Pipeline {

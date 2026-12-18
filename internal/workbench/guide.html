@@ -178,13 +178,22 @@ stdin()
 
 <h3>What you need</h3>
 <ul>
-  <li>Linux with bash and the GNU tools (coreutils, grep, sed, gawk or mawk, findutils). The scripts use these.</li>
-  <li>Go 1.22 or later, to build PipeSynth itself.</li>
+  <li>Linux with bash and the GNU tools (coreutils, grep, sed, gawk or mawk, findutils). The scripts use these. On macOS, <a href="#macos">install them first</a>.</li>
+  <li>A released <code>pipesynth</code> program, or Go 1.22 or later to build it yourself.</li>
   <li>A C compiler (<code>cc</code>) if you will write custom tools in C, or Python 3 for tools in Python.</li>
 </ul>
 
-<h3>Build it</h3>
-<p>In the folder that holds the PipeSynth source:</p>
+<h3 id="macos">On macOS</h3>
+<p>The tools that come with macOS are not the GNU ones, so the scripts fail there. Install the GNU tools and a current bash with Homebrew and put them first on <code>PATH</code>, for example in <code>~/.zshrc</code>:</p>
+<pre><code>brew install bash coreutils findutils gnu-sed grep gawk util-linux
+for tool in coreutils findutils gnu-sed grep gawk; do
+  PATH="$(brew --prefix)/opt/$tool/libexec/gnubin:$PATH"
+done
+PATH="$(brew --prefix)/opt/util-linux/bin:$PATH"</code></pre>
+<p>PipeSynth's tests pass on macOS set up this way. One limit remains: a <a href="#bundles">bundle</a> takes custom tools written in C only when they are compiled for Linux. Tools that are scripts, such as Python ones, are fine.</p>
+
+<h3>Get it</h3>
+<p>Each release on GitHub has the program ready to run, for Linux and macOS: unpack the archive for your machine and run <code>./pipesynth version</code>. To build it yourself instead, run this in the folder that holds the PipeSynth source:</p>
 <pre><code>go build -o pipesynth ./cmd/pipesynth</code></pre>
 <p>This makes one program, <code>pipesynth</code>. Run it with no arguments to list its commands. After updating the source, build it again: the workbench and this guide are built into it.</p>
 
@@ -618,6 +627,10 @@ client.close();</code></pre>
 <p>Click it: the inspector shows the error from the stage that failed. If a stage reads <code>stdin()</code>, check that the sample input is not empty. If it says it stopped after a time limit, the sample may be too large, or a command may be waiting for input; raise the limit with <code>-timeout</code>.</p>
 <h4>A script exits with 127</h4>
 <p>A tool it needs is missing; the message lists which. For a custom tool, put its folder on <code>PATH</code>, or use a <a href="#bundles">bundle</a>.</p>
+<h4>A script says <code>illegal option</code> on macOS</h4>
+<p>It ran a tool that came with macOS. <a href="#macos">Install the GNU tools</a> and put them first on <code>PATH</code>.</p>
+<h4><code>comm: file 1 is not in sorted order</code>, although the input is sorted</h4>
+<p>Ubuntu 25.10 and later replace the GNU tools with a rewrite in Rust (uutils). Its <code>comm</code>, in version 0.10, wrongly reports this when a record holds a NUL character, which happens when a set operation such as <code>intersect</code> reads file names that contain a newline. Everything else works with those tools. To avoid it, switch back to the GNU tools, which Ubuntu packages as <code>coreutils-from-gnu</code>.</p>
 <h4>A custom tool says "not implemented yet"</h4>
 <p>Remove that line from its starter code once the tool works, then build it again.</p>
 <h4>Changes to the program's code made outside the workbench do not appear</h4>

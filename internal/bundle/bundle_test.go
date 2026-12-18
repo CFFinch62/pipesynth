@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -110,6 +111,9 @@ const twoTools = "stream f = file(\"data.txt\") | first()\nstdin() | second(n=3)
 func TestBundleRunsAnywhere(t *testing.T) {
 	for _, lang := range []string{"c", "python"} {
 		t.Run(lang, func(t *testing.T) {
+			if lang == "c" && runtime.GOOS != "linux" {
+				t.Skip("a bundle takes compiled tools only for Linux")
+			}
 			tools := t.TempDir()
 			makeTools(t, tools, twoTools+" | unused()", lang, "-O2")
 			g := compile(t, "app", twoTools, tools)
@@ -197,6 +201,9 @@ func TestToolRequirements(t *testing.T) {
 		t.Errorf("requires %q, tools %+v", got, info.Tools)
 	}
 
+	if runtime.GOOS != "linux" {
+		return // a bundle takes compiled tools only for Linux
+	}
 	tools = t.TempDir()
 	makeTools(t, tools, src, "c", "-O1")
 	info = unpack(t, compile(t, "app", src, tools), t.TempDir())

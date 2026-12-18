@@ -328,6 +328,9 @@ func TestConversionKeepsOddNames(t *testing.T) {
 		"by_set":  {`{"id":"s","op":"Sort","inputs":["d"]},{"id":"z","op":"FilterBySet","inputs":["d","s"]}`, "12345"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if name == "set" && commRejectsNUL(t) {
+				t.Skip("this comm wrongly reports sorted lines that contain NUL as unsorted (uutils coreutils 0.10)")
+			}
 			out, errOut, code := run(t, compileNodes(t, dir+c.nodes+","+end), "", odd)
 			if got := strings.ReplaceAll(out, "\n", ""); code != 0 || got != c.want || errOut != "" {
 				t.Errorf("exit %d, read files %q, want %q, stderr %s", code, got, c.want, errOut)
@@ -335,6 +338,20 @@ func TestConversionKeepsOddNames(t *testing.T) {
 		})
 	}
 	wantOK(t, compileNodes(t, dir+`{"id":"r","op":"CountRecords","inputs":["d"]}`), "", odd, "5\n")
+}
+
+// commRejectsNUL reports whether comm --check-order fails on sorted lines
+// where one is another followed by a NUL, as the comm of uutils coreutils 0.10
+// does. A file name that contains a newline becomes such a line.
+func commRejectsNUL(t *testing.T) bool {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sorted")
+	if err := os.WriteFile(path, []byte("a\na\x00b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("comm", "--check-order", "-12", path, path)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return cmd.Run() != nil
 }
 
 // Converting there and back must return exactly the same bytes.
