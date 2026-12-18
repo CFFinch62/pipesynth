@@ -266,6 +266,20 @@ func TestEarlyClose(t *testing.T) {
 		{"id":"r","op":"TakeFirst","inputs":["m"],"params":{"count":1}}`), big, nil)
 }
 
+// Python and other hosts start programs with SIGPIPE ignored.
+func TestEarlyCloseWithSigpipeIgnored(t *testing.T) {
+	script := compileNodes(t, in+`{"id":"s","op":"Sort","inputs":["in"]},{"id":"r","op":"TakeFirst","inputs":["s"],"params":{"count":1}}`)
+	path := filepath.Join(t.TempDir(), "it's a script.sh")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "-c", `trap '' PIPE; "$0"`, path)
+	cmd.Stdin = strings.NewReader(strings.Repeat("a\n", 500_000))
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "a\n" {
+		t.Errorf("%v, output %q", err, out)
+	}
+}
+
 // With an empty set, grep exits without reading its input.
 func TestEmptySetIsNotAFailure(t *testing.T) {
 	script := compileNodes(t, in+`{"id":"m","op":"CharMap","inputs":["in"],"params":{"set1":"a","set2":"b"}},
