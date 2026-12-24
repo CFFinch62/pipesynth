@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -21,6 +23,7 @@ func runWorkbench(reg *registry.Registry, args []string) error {
 	addr := fs.String("addr", "127.0.0.1:0", "loopback address to listen on; port 0 picks a free one")
 	tools := fs.String("tools", "tools", "directory of custom tools, where the Gap Builder starts new ones")
 	timeout := fs.Duration("timeout", 10*time.Second, "longest a probe may run")
+	open := fs.Bool("open", false, "open the workbench in the default browser")
 	var files []string
 	for {
 		fs.Parse(args) // exits on errors
@@ -61,8 +64,17 @@ func runWorkbench(reg *registry.Registry, args []string) error {
 	defer stop()
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(l) }()
-	fmt.Printf("PipeSynth workbench: http://%s/?token=%s\n", l.Addr(), srv.Token())
-	fmt.Println("Open that address in a browser. Press Ctrl-C to stop.")
+	url := fmt.Sprintf("http://%s/?token=%s", l.Addr(), srv.Token())
+	fmt.Printf("PipeSynth workbench: %s\n", url)
+	if *open {
+		if err := openBrowser(url); err != nil {
+			fmt.Printf("Could not open a browser (%v). Open that address yourself.\n", err)
+		} else {
+			fmt.Println("Opened in your browser. Press Ctrl-C to stop.")
+		}
+	} else {
+		fmt.Println("Open that address in a browser. Press Ctrl-C to stop.")
+	}
 	select {
 	case err = <-served:
 		return err
@@ -71,4 +83,23 @@ func runWorkbench(reg *registry.Registry, args []string) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return hs.Shutdown(shutdown)
+}
+
+// openBrowser asks the desktop to show url in the default browser, without
+// waiting for the browser to exit.
+func openBrowser(url string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() // reap it
+	return nil
 }

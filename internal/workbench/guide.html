@@ -385,15 +385,17 @@ fruit.ps:1:30: input tr must be sorted first so that identical lines are adjacen
 <p>The workbench is PipeSynth's development environment: a page in your browser where you write a program, see it as a graph, look at the data on any pipe, change stages by clicking, and build missing tools.</p>
 
 <h3 id="wb-start">Starting it</h3>
-<pre><code>./pipesynth workbench myprogram.ps</code></pre>
+<pre><code>./pipesynth workbench -open myprogram.ps</code></pre>
+<p>From a copy of the source, <code>scripts/workbench.sh myprogram.ps</code> does the same, and rebuilds <code>pipesynth</code> first if the source has changed. Link it into a folder on your <code>PATH</code> to start the workbench from anywhere with one word.</p>
 <ol class="steps">
   <li>Start it from the folder that holds your data: files the program reads, such as <code>file("users.tsv")</code>, are found there. Give the path to <code>pipesynth</code> if it lives elsewhere.</li>
-  <li>It prints an address such as <code>http://127.0.0.1:41234/?token=5f3a…</code>. Open the whole address in a browser; in many terminals you can Ctrl+click it. The token is a secret that changes each time, and the page will not open without it, because the workbench runs commands.</li>
+  <li>It prints an address such as <code>http://127.0.0.1:41234/?token=5f3a…</code>. With <code>-open</code> your browser opens it for you; otherwise open the whole address in a browser, or Ctrl+click it in many terminals. The token is a secret that changes each time, and the page will not open without it, because the workbench runs commands.</li>
   <li>If the program file does not exist yet, you start with a small example, and <strong>Save</strong> creates the file. With no file name at all, Save asks for one.</li>
   <li>Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop it.</li>
 </ol>
 <table>
   <tr><th>Option</th><th>Meaning</th></tr>
+  <tr><td><code>-open</code></td><td>Open the workbench in your default browser.</td></tr>
   <tr><td><code>-addr 127.0.0.1:8080</code></td><td>Listen on a fixed port instead of a free one. Only addresses on this computer (loopback) are allowed.</td></tr>
   <tr><td><code>-tools DIR</code></td><td>Folder of custom tools, where the Gap Builder starts new ones. The default is <code>tools</code>.</td></tr>
   <tr><td><code>-timeout 30s</code></td><td>How long a look at a pipe may run before it is stopped. The default is <code>10s</code>.</td></tr>
@@ -695,7 +697,7 @@ client.close();</code></pre>
   <tr><td><code>pipesynth bench PROGRAM [FILE...]</code></td><td>Compares the optimized and unoptimized scripts on real data.</td><td><code>-stdin FILE</code> standard input<br><code>-runs N</code> runs of each (default 3)<br><code>-mode M</code><br><code>-force</code> allow tee, parallel, exec and custom tools<br><code>-tools DIR</code></td></tr>
   <tr><td><code>pipesynth gaps PROGRAM</code></td><td>Starts the custom tools a program lacks.</td><td><code>-lang c|python</code> (default c)<br><code>-tools DIR</code> (default tools)</td></tr>
   <tr><td><code>pipesynth ops</code></td><td>Lists the functions and their parameters.</td><td><code>-tools DIR</code></td></tr>
-  <tr><td><code>pipesynth workbench [PROGRAM]</code></td><td>Starts the workbench.</td><td><code>-addr HOST:PORT</code> (default 127.0.0.1:0, a free port)<br><code>-tools DIR</code> (default tools)<br><code>-timeout D</code> (default 10s)</td></tr>
+  <tr><td><code>pipesynth workbench [PROGRAM]</code></td><td>Starts the workbench.</td><td><code>-open</code> open it in the browser<br><code>-addr HOST:PORT</code> (default 127.0.0.1:0, a free port)<br><code>-tools DIR</code> (default tools)<br><code>-timeout D</code> (default 10s)</td></tr>
   <tr><td><code>pipesynth guide</code></td><td>Writes this guide to a file, to read without the workbench.</td><td><code>-o FILE</code> (default pipesynth-guide.html)<br><code>-tools DIR</code> include custom tools in the reference</td></tr>
   <tr><td><code>pipesynthd ID=PROGRAM…</code></td><td>Serves pipelines over a Unix socket.</td><td><code>-socket PATH</code><br><code>-jobs N</code><br><code>-max-input BYTES</code><br><code>-max-output BYTES</code></td></tr>
 </table>

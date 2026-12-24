@@ -43,8 +43,12 @@ A script exits non-zero if any stage fails, but it may have printed partial outp
 ## Workbench
 
 ```sh
-./pipesynth workbench program.ps     # prints an address to open in a browser
+./pipesynth workbench program.ps        # prints an address to open in a browser
+./pipesynth workbench -open program.ps  # opens it in the browser for you
+scripts/workbench.sh program.ps         # rebuilds if needed, then opens it
 ```
+
+To start it from anywhere with one word, link the script onto your `PATH`, for example `ln -s "$PWD/scripts/workbench.sh" ~/.local/bin/psw`, then run `psw program.ps` in the folder that holds your data.
 
 The workbench shows the program beside its graph and checks it as you type. Click any pipe in the graph to run the program up to that point on the sample input and see the first 25 records, with tabs and record ends marked, and how many records and bytes came through. **Count every pipe** labels each pipe with its count. Probes run the program as written, before optimization, and save nothing: copies that `tee` would write go to a temporary directory. Files the program reads are found in the directory where the workbench started.
 
@@ -151,7 +155,7 @@ Each request still starts bash and the pipeline's tools, so a small pipeline tak
 | `editors/vscode` | The VS Code extension: highlighting, and errors from `pipesynth check` |
 | `examples` | Example programs with sample data; see its README |
 | `bench` | Benchmark programs; `bench/run.sh` runs them on generated data |
-| `scripts` | `release.sh` builds the release archives |
+| `scripts` | `release.sh` builds the release archives; `workbench.sh` starts the workbench |
 | `prototype` | The original Python prototype, kept for reference |
 
 ## Test
