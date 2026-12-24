@@ -1,6 +1,6 @@
 # PipeSynth handoff
 
-Written 2026-12-18, at release v0.6.4. For an agent picking the project up with no earlier context.
+Written 2026-12-18 at release v0.6.4, updated 2026-12-24 at v0.6.5. For an agent picking the project up with no earlier context.
 
 ## What this is
 
@@ -40,8 +40,10 @@ gofmt -l . && go vet ./... && go test ./...
 To try the workbench on the examples:
 
 ```sh
-cd examples/data && ../../pipesynth workbench ../novel_errors.ps
+cd examples/data && ../../pipesynth workbench -open ../novel_errors.ps
 ```
+
+`-open` opens the page in the default browser. `scripts/workbench.sh` rebuilds the binary when the source is newer and then starts the workbench with `-open`. On the original machine it is linked as `~/.local/bin/psw`, which the owner uses to start the workbench from any folder. Keep that script's path stable.
 
 ## Where things are
 
@@ -64,7 +66,7 @@ The workbench page is embedded in the binary. After changing anything under `int
 
 ### 1. A script sometimes hangs on macOS
 
-- **Symptom.** The CI job `test (macos-latest)` failed on the first run of each of the last three pushes and passed on a rerun. `TestSetOperationsWithoutComm` in `internal/emit/setop_test.go` reports "script did not finish cleanly: signal: killed", which is the test's 20-second timeout.
+- **Symptom.** The CI job `test (macos-latest)` failed on the first run of each of three pushes in a row and passed on a rerun. On the v0.6.5 push (2026-12-24) it passed on the first run, so the hang is intermittent. `TestSetOperationsWithoutComm` in `internal/emit/setop_test.go` reports "script did not finish cleanly: signal: killed", which is the test's 20-second timeout.
 - **What is known.** All three hangs were in the variant that defines `awk() { gawk "$@"; }` in the script. It did not reproduce on Linux in 15 repeats of the test.
 - **Two guesses, neither proven.**
   - A race in named pipes on macOS: the writer opens, writes little or nothing and closes before the blocked reader re-checks, so the reader waits forever. If so, it predates this test and affects any two-input stage with tiny input.
@@ -73,11 +75,7 @@ The workbench page is embedded in the binary. After changing anything under `int
 - **Limit.** There is no Mac to test on. The only evidence comes from CI, so each experiment costs a push to `main`. Get the owner's agreement before pushing experiments.
 - **Until it is fixed.** `gh run rerun <id> --failed` clears the failure.
 
-### 2. Check v0.6.4
-
-v0.6.4 was tagged in a hurry, at the owner's request. The full test suite was not run for it, CI was not awaited before tagging, and the release archive was not downloaded and checked. The change is three lines of page code plus one guide sentence. Run `go test ./...`, look at the CI run for the tag's commit, and verify the linux-amd64 archive as in the release steps above.
-
-### 3. Confirm one spelling
+### 2. Confirm one spelling
 
 The credit reads "Fragillidae Software", exactly as the owner typed it. The finch family is spelled "Fringillidae". The owner was asked twice and has not answered. If it changes, the string is in:
 
@@ -86,13 +84,13 @@ The credit reads "Fragillidae Software", exactly as the owner typed it. The finc
 - `internal/workbench/guide.html`
 - `internal/workbench/workbench_test.go`
 
-### 4. Scripts on stock macOS and POSIX sh
+### 3. Scripts on stock macOS and POSIX sh
 
 - Generated scripts need bash 4 and the GNU tools. Stock macOS has bash 3.2 and BSD tools.
 - The CI job `stock-macos` runs the script tests with what macOS ships. It is expected to fail and does not block CI. Its log lists the failing tests, which is the starting list for a portable emitter.
 - This is a large job: in effect a second script backend. Nothing is started.
 
-### 5. Smaller items
+### 4. Smaller items
 
 - **uutils `comm` bug.** Worked around in generated scripts since v0.6.1 and confirmed on Ubuntu's CI runner. It has not been reported upstream. A report would post publicly under the owner's GitHub account, so ask first. The cause: uutils coreutils 0.10.0 compares lines with their newline attached, so "a" sorts after "a<TAB>b".
 - **VS Code extension.** Never loaded in a real VS Code. Only its checking code is tested, with Node. Packaging with `npx @vscode/vsce package` has not been run.
@@ -112,6 +110,7 @@ The credit reads "Fragillidae Software", exactly as the owner typed it. The finc
 | v0.6.2 | New and Open buttons in the workbench |
 | v0.6.3 | About box, credit in the guide and in `pipesynth version` |
 | v0.6.4 | About button beside Guide in the workbench |
+| v0.6.5 | `workbench -open`, and the launcher `scripts/workbench.sh` |
 
 ## Decisions already made
 
